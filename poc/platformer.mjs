@@ -427,7 +427,7 @@ export const coyotePresentation = {
         pose: { position: [146.3, 10.13, -0.4], rotation: [0, 180, 0], scale: [3.375, 4.5, 1] },
       },
       standing('lift-turbine', 'turbine', 151.5, 4, -0.4),
-      standing('cliff-compressor', 'compressor', 161, 3.5),
+      standing('clifftop-compressor', 'compressor', 161, 3.5),
       standing('works-relay-turbine', 'turbine', 195.2, 4, -0.4),
       // Sector 4 · Spring Cliffs
       standing('cliffs-route', 'direction', 198, 2.3),
@@ -525,6 +525,8 @@ export const coyotePresentation = {
         }),
         anchor: { entity: cog.id },
         pose: { position: [0, 0, 0.5], scale: [1.3, 1.3, 1] },
+        // A taken cog stays in the world with its Sprite hidden; its glow goes with it.
+        visibleWhen: { entity: cog.id, component: 'Sprite', field: 'visible', equals: true },
         motion: {
           kind: /** @type {'pulse'} */ ('pulse'),
           axis: 'y',
@@ -766,12 +768,6 @@ export const coyotePresentation = {
       accent: '#efb86a',
       eyebrow: 'The Amber Traverse',
       cover: 'canyon',
-      lossEnding: {
-        title: 'OUT OF SPARE CELLS',
-        message:
-          'The traverse claimed your last cell. Cogs earn cells and every relay recharges them — restart and go again.',
-        fadeSeconds: 1,
-      },
     },
     hud: {
       playerName: 'player',

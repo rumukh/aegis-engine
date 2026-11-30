@@ -1,8 +1,10 @@
 /**
  * Game-owned components for "Coyote Gap". These are the vocabulary the *game* adds on top of the
  * mode: marker tags the assertions query by (`Player`, `Critter`), the deterministic critter
- * patrol descriptor, and a transient record of what dealt the killing blow (so the game can emit
- * `player.died { cause }`). Physics/collision components come from `@aegis/mode-platformer`;
+ * patrol descriptor, a transient record of what dealt the killing blow (so the game can emit
+ * `player.died { cause }`), the traverse's pickups, checkpoints and spring pads (`Cog`, `Relay`,
+ * `Spring`), the stomped-critter marker (`Squashed`) and the player's run ledger (`CoyoteRun`),
+ * whose strings the HUD binds. Physics/collision components come from `@aegis/mode-platformer`;
  * `Health` and `Trigger` come from `@aegis/content`.
  * @packageDocumentation
  */
@@ -53,12 +55,17 @@ export const LethalHit: ComponentType<LethalHitData> = defineComponent<LethalHit
 export interface CogData {
   /** Sector number (1-based) the cog belongs to; a relay reports a perfect sector from these. */
   sector: number;
+  /** Whether the player has picked it up. */
+  taken: boolean;
 }
 
-/** A collectible brass cog. Collected (and despawned) when the living player's centre touches it. */
+/**
+ * A collectible brass cog, taken when the living player's centre comes within reach. A taken cog
+ * stays in the world (presentation may still name it) and hides its `Sprite`, if it has one.
+ */
 export const Cog: ComponentType<CogData> = defineComponent<CogData>({
   id: 'Cog',
-  defaults: () => ({ sector: 1 }),
+  defaults: () => ({ sector: 1, taken: false }),
 });
 
 /** Data of {@link Relay}: one checkpoint beacon along the traverse. */
@@ -92,13 +99,13 @@ export const Spring: ComponentType<SpringData> = defineComponent<SpringData>({
   defaults: () => ({ power: 22 }),
 });
 
-/** Data of {@link Squashed}: when a stomped critter is cleared away. */
+/** Data of {@link Squashed}: when a stomped critter stops drawing. */
 export interface SquashedData {
-  /** Tick at which the flattened critter is despawned. */
+  /** Tick at which the flattened critter is hidden. */
   until: number;
 }
 
-/** Transient marker on a stomped critter: it stops patrolling and is removed at `until`. */
+/** Marker on a stomped critter: it stops patrolling and its `Sprite` is hidden at `until`. */
 export const Squashed: ComponentType<SquashedData> = defineComponent<SquashedData>({
   id: 'Squashed',
   defaults: () => ({ until: 0 }),

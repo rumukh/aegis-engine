@@ -35,7 +35,9 @@ import { defineGameTest, expectSim } from '@aegis/harness';
 import type { SimResult } from '@aegis/harness';
 import { abs, hashString, Transform } from '@aegis/core';
 import type { StateHash } from '@aegis/core';
+import { Sprite } from '@aegis/content';
 import { BodyState, Velocity } from '@aegis/mode-platformer';
+import { Cog } from './components.js';
 import { coyoteGapPlugin } from './plugin.js';
 
 /** The original tuned Sector 1 route (the whole level, before the traverse was added). */
@@ -145,8 +147,16 @@ export default defineGameTest({
       .eventEmitted('enemy.killed', BEETLES.length)
       .eventEmitted('stomp.streak', 3) // a triple on the terraces, a double on the cliffs
       .eventEmitted('spring.launched', 4)
-      .entityCount({ has: ['Cog'] }, 0)
-      .entityCount({ has: ['Critter'] }, 0) // stomped beetles are cleared away
+      .entityCount({ has: ['Critter', 'Dead', 'Squashed'] }, BEETLES.length)
+      .holds('every cog was taken and stopped drawing; every stomped beetle was hidden', (r) => {
+        const cogs = r.query({ has: ['Cog', 'Sprite'] }).views();
+        const beetles = r.query({ has: ['Critter', 'Sprite'] }).views();
+        return (
+          cogs.length === COGS &&
+          cogs.every((v) => v.get(Cog).taken && v.get(Sprite).visible === false) &&
+          beetles.every((v) => v.get(Sprite).visible === false)
+        );
+      })
       .holds('the summit beacon was lit on its tuned tick with a rank-S ledger', (r) => {
         const [done] = payloads<{ cogs: number; total: number; falls: number; rank: string }>(
           r,
@@ -310,22 +320,17 @@ export const sectorOneTest = defineGameTest({
             return view !== undefined && abs(view.get(Transform).position.x - x) < 1e-9;
           }),
       )
-      .holds('the stomped critter lay flattened, then was cleared away at t127', (r) => {
-        const flattened = (tick: number) =>
+      .holds('the stomped critter lay flattened, then stopped drawing at t127', (r) => {
+        const critter = (tick: number) =>
           r
             .at(tick)
-            .query({ has: ['Critter', 'Squashed'] })
-            .count();
-        const beetles = (tick: number) =>
-          r
-            .at(tick)
-            .query({ has: ['Critter'] })
-            .count();
+            .query({ has: ['Critter', 'Squashed', 'Sprite'] })
+            .views()
+            .map((v) => v.get(Sprite).visible);
         return (
-          flattened(110) === 1 &&
-          flattened(126) === 1 &&
-          flattened(127) === 0 &&
-          beetles(127) === beetles(126) - 1
+          critter(110).join() === 'true' &&
+          critter(126).join() === 'true' &&
+          critter(127).join() === 'false'
         );
       })
       .holds(
@@ -351,20 +356,20 @@ export const sectorOneTest = defineGameTest({
  * that form (`no-restricted-syntax`). Re-derive this from a green run and update it deliberately if
  * the physics, the scene or the script change on purpose.
  */
-export const GOLDEN_HASH = '543b903c031cd540';
+export const GOLDEN_HASH = 'dbbfb891e25ce957';
 
 /**
  * Golden digest of the traverse's **whole per-tick hash timeline**. The run ends at rest on the
  * summit, so a regression whose route differs but whose resting state converges would be invisible
  * to the final hash; digesting every tick's hash makes any changed trajectory go red.
  */
-export const GOLDEN_TRAJECTORY = 'e7ed9e72ac423937';
+export const GOLDEN_TRAJECTORY = '05ad0b7409823885';
 
 /** The golden final state hash of {@link sectorOneTest} (400 ticks of the original script). */
-export const SECTOR_ONE_GOLDEN_HASH = '024ccb9f90c0b3a9';
+export const SECTOR_ONE_GOLDEN_HASH = '4c38efbd3634bd75';
 
 /** Golden digest of {@link sectorOneTest}'s per-tick hash timeline. */
-export const SECTOR_ONE_GOLDEN_TRAJECTORY = '0f8ffcb68f6631b6';
+export const SECTOR_ONE_GOLDEN_TRAJECTORY = 'b56521645cf2bde4';
 
 /**
  * Digest a run's per-tick hash timeline into one comparable value, using core's frozen

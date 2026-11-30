@@ -16,7 +16,15 @@
  */
 import { abs, floor, Name, Transform } from '@aegis/core';
 import type { Entity, EntityView, System, TickContext, World } from '@aegis/core';
-import { Dead, ENTITY_DIED, Health, pointInTrigger, Trigger, Triggered } from '@aegis/content';
+import {
+  Dead,
+  ENTITY_DIED,
+  Health,
+  pointInTrigger,
+  Sprite,
+  Trigger,
+  Triggered,
+} from '@aegis/content';
 import type { EntityDiedEvent } from '@aegis/content';
 import { BodyState, TileCollider, Velocity } from '@aegis/mode-platformer';
 import {
@@ -52,7 +60,7 @@ import {
 const STOMP_BOUNCE = 10;
 /** Below this world-y the player has fallen out of the level. */
 const FELL_OUT_Y = -4;
-/** Ticks a stomped critter lies flattened before it is cleared away. */
+/** Ticks a stomped critter lies flattened before it is hidden. */
 const SQUASH_TICKS = 24;
 /** A stomp within this many ticks of the previous one extends the streak. */
 export const STREAK_WINDOW = 150;
@@ -295,7 +303,9 @@ const hazardSystem: System = {
 
 /**
  * Cogs: the living player collects every cog within reach. Every {@link COGS_PER_CELL} cogs earns
- * a spare cell, and the last cog of the level emits `cogs.all`. Collected cogs are despawned.
+ * a spare cell, and the last cog of the level emits `cogs.all`. A taken cog is never despawned —
+ * presentation binds cogs by name and re-validates those names when it remounts mid-run — it is
+ * marked `taken` and its `Sprite` (if any) is hidden.
  */
 const cogSystem: System = {
   name: 'game.cogs',
@@ -308,14 +318,18 @@ const cogSystem: System = {
     if (run === undefined) return;
     const p = pv.get(Transform).position;
     const cogs = world.query({ has: [Cog, Transform] }).views();
-    const taken: Entity[] = [];
+    const total = cogs.length;
+    let collected = false;
     for (const cv of cogs) {
+      const cog = cv.get(Cog);
+      if (cog.taken) continue;
       const c = cv.get(Transform).position;
-      if (abs(c.x - p.x) <= COG_REACH_X && abs(c.y - p.y) <= COG_REACH_Y) taken.push(cv.entity);
-    }
-    if (taken.length === 0) return;
-    const total = run.cogs + cogs.length;
-    for (const entity of taken) {
+      if (abs(c.x - p.x) > COG_REACH_X || abs(c.y - p.y) > COG_REACH_Y) continue;
+      const entity = cv.entity;
+      cog.taken = true;
+      const sprite = cv.tryGet(Sprite);
+      if (sprite !== undefined) sprite.visible = false;
+      collected = true;
       run.cogs += 1;
       world.events.emit(COG_COLLECTED, {
         name: world.get(entity, Name)?.value ?? null,
@@ -328,9 +342,8 @@ const cogSystem: System = {
         toast(run, tick, `+1 SPARE CELL! ${run.cogs} cogs banked · ${run.cells} spare`);
         world.events.emit(CELL_GAINED, { cells: run.cells, tick });
       }
-      world.despawn(entity);
     }
-    if (run.cogs === total) {
+    if (collected && run.cogs === total) {
       toast(run, tick, `EVERY COG RECOVERED! ${total}/${total}`, TOAST_TICKS * 2);
       world.events.emit(COGS_ALL, { total, tick });
     }
@@ -364,8 +377,10 @@ const relaySystem: System = {
       }
       if (run.cells < RELAY_RECHARGE) run.cells = RELAY_RECHARGE;
       let missing = 0;
-      for (const cv of world.query({ has: [Cog] }).views())
-        if (cv.get(Cog).sector === relay.index) missing += 1;
+      for (const cv of world.query({ has: [Cog] }).views()) {
+        const cog = cv.get(Cog);
+        if (cog.sector === relay.index && !cog.taken) missing += 1;
+      }
       toast(
         run,
         tick,
@@ -446,7 +461,7 @@ const goalSystem: System = {
     if (run === undefined) {
       world.events.emit(LEVEL_COMPLETED, { tick, cogs: 0, total: 0, falls: 0, rank: '' });
     } else {
-      const total = run.cogs + world.query({ has: [Cog] }).count();
+      const total = world.query({ has: [Cog] }).count();
       run.finished = true;
       run.rank = rankRun(run.cogs, total, run.falls);
       toast(
@@ -467,15 +482,18 @@ const goalSystem: System = {
   },
 };
 
-/** Clear away stomped critters once their flattened frame has been seen. */
+/**
+ * Hide stomped critters once their flattened frame has been seen. Like cogs, they are never despawned:
+ * the dead critter stays in the world (`Dead`, `Squashed`) and only its `Sprite` stops drawing.
+ */
 const squashCleanupSystem: System = {
   name: 'game.squash',
   phase: 'cleanup',
   run({ world, tick }: TickContext): void {
-    const gone: Entity[] = [];
-    for (const view of world.query({ has: [Squashed] }).views())
-      if (view.get(Squashed).until <= tick) gone.push(view.entity);
-    for (const entity of gone) world.despawn(entity);
+    for (const view of world.query({ has: [Squashed, Sprite] }).views()) {
+      const sprite = view.get(Sprite);
+      if (sprite.visible !== false && view.get(Squashed).until <= tick) sprite.visible = false;
+    }
   },
 };
 
@@ -487,7 +505,7 @@ const ledgerSystem: System = {
     const pv = world.query({ has: [Player, CoyoteRun] }).first();
     if (!pv) return;
     const run = pv.get(CoyoteRun);
-    run.cogsTotal = run.cogs + world.query({ has: [Cog] }).count();
+    run.cogsTotal = world.query({ has: [Cog] }).count();
     const dead = pv.has(Dead);
     run.objective = run.finished
       ? `The Amber Traverse is lit. Rank ${run.rank} — restart and chase every cog with no spare cell spent for rank S.`

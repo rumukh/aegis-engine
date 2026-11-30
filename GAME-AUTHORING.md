@@ -511,7 +511,21 @@ import {
 } from '@aegis/mode-platformer';
 import { COYOTE_GAP_COMPONENTS } from './components.js';
 import { COYOTE_GAP_GAME_SYSTEMS } from './systems.js';
-import { DAMAGE_TAKEN, ENEMY_KILLED, LEVEL_COMPLETED, PLAYER_DIED } from './events.js';
+import {
+  CELL_GAINED,
+  COG_COLLECTED,
+  COGS_ALL,
+  DAMAGE_TAKEN,
+  ENEMY_KILLED,
+  LEVEL_COMPLETED,
+  PLAYER_DIED,
+  PLAYER_RESPAWNED,
+  RELAY_LIT,
+  SECTOR_CLEARED,
+  SECTOR_PERFECT,
+  SPRING_LAUNCHED,
+  STOMP_STREAK,
+} from './events.js';
 
 export function coyoteGapSchedule(): Schedule {
   return createSchedule().addAll([
@@ -532,7 +546,24 @@ export const coyoteGapPlugin: ModePlugin = {
     [DAMAGE_TAKEN]: { fields: { amount: 'number', source: { enum: ['critter', 'hazard'] } } },
     [ENEMY_KILLED]: { fields: { name: { nullable: 'string' }, tick: 'number' } },
     [PLAYER_DIED]: { fields: { cause: 'string', tick: 'number' } },
-    [LEVEL_COMPLETED]: { fields: { tick: 'number' } },
+    [LEVEL_COMPLETED]: {
+      fields: { tick: 'number', cogs: 'number', total: 'number', falls: 'number', rank: 'string' },
+    },
+    [COG_COLLECTED]: {
+      fields: { name: { nullable: 'string' }, cogs: 'number', total: 'number', tick: 'number' },
+    },
+    [COGS_ALL]: { fields: { total: 'number', tick: 'number' } },
+    [CELL_GAINED]: { fields: { cells: 'number', tick: 'number' } },
+    [RELAY_LIT]: {
+      fields: { relay: 'number', title: 'string', cells: 'number', tick: 'number' },
+    },
+    ...Object.fromEntries(SECTOR_CLEARED.map((type) => [type, { fields: { tick: 'number' } }])),
+    [SECTOR_PERFECT]: { fields: { sector: 'number', tick: 'number' } },
+    [PLAYER_RESPAWNED]: {
+      fields: { cause: 'string', cells: 'number', relay: 'number', tick: 'number' },
+    },
+    [SPRING_LAUNCHED]: { fields: { name: { nullable: 'string' }, tick: 'number' } },
+    [STOMP_STREAK]: { fields: { streak: 'number', tick: 'number' } },
   }),
   init: (world: World): void => platformerInit(world),
   systems: () => coyoteGapSchedule(),
@@ -666,11 +697,11 @@ $ npx aegis run games/platformer/levels/coyote-gap.scene.json --ticks 400 --inpu
 scene    : games/platformer/levels/coyote-gap.scene.json
 mode     : platformer
 plugin   : @aegis/game-platformer#coyoteGapPlugin (--plugin)
-systems  : 11
+systems  : 16
 ticks    : 400
 seed     : poc-platformer
-hash     : d813e4e19db7444d
-entities : 7
+hash     : 4c38efbd3634bd75
+entities : 71
 ```
 
 #### The refusal is the important part
@@ -736,15 +767,12 @@ Excerpts from three shipped playthroughs; NULL MERIDIAN extends the FPS vocabula
 (`games/platformer/play/coyote-gap.input`):
 
 ```text
-press Jump @28          # beat 2: clear the spike pit onto the plateau
-press Jump @74          # beat 3: stomp the critter from above -> enemy.killed + bounce
-
-hold Right 0..126       # beats 1-3: run to the lip of the lava gap, then STOP on solid ground
-hold Right 138..152     # beat 4a: the ferry has docked left -> step aboard (platform.boarded)
-                        # beat 4b: ticks 152..189 Right is UN-HELD -- we stand still and the
-                        #          ferry carries us across the lava (x rises with no input)
-hold Right 190..400     # beat 4c: ferry has reached the right dock -> walk off onto the ledge,
-                        #          then keep running toward the coyote gap
+hold Right 0..126       # run to the lip of the lava gap, then STOP on solid ground
+press Jump @28          # clear the spike pit (cog over the pit)
+press Jump @74          # stomp the beetle from above -> enemy.killed + bounce
+hold Right 138..152     # the ferry has docked left -> step aboard (platform.boarded)
+                        # ticks 152..189 Right is UN-HELD: the ferry carries us over the lava
+hold Right 190..656     # walk off onto the ledge and keep running
 ```
 
 Note the deliberate **gap** in the hold. Not holding a key is an authored beat; that script is

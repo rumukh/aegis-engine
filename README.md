@@ -65,10 +65,13 @@ unrelated render demos.
 [Game guide](docs/games/platformer.md) ·
 [Source](games/platformer)
 
-Cross a cliffside industrial route, stomp the furnace beetle, ride a ferry over lava and reach
-the far beacon. The playthrough exercises **tile collision, coyote time, jump buffering,
-moving-platform carry and hazards**. Layered scenery, sprite animation, terrain textures and
-event-driven effects stay outside authoritative gameplay.
+Traverse five sectors of a cliffside industrial canyon: stomp furnace beetles in streaks, ride
+ferries and a lift over lava, bounce between spring pads, recover 34 brass cogs and light four relay
+checkpoints on the way to the summit beacon. Every 10 cogs earn a spare cell, relays recharge them,
+and the finish ranks your run (S = every cog, no cell spent). The playthrough exercises **tile
+collision, coyote time, jump buffering, moving-platform carry, hazards, checkpoints and respawn**.
+Layered scenery, sprite animation, terrain textures and event-driven effects stay outside
+authoritative gameplay.
 
 **Controls:** A/D or arrow keys to run; Space/W/Up to jump.
 **Controller:** left stick or D-pad to run; A to jump. The stick preserves analog speed.
@@ -171,7 +174,7 @@ instructions use the repository checkout, not a globally published Aegis package
 ### Run the same game without a window
 
 ```powershell
-npx aegis run games\platformer\levels\coyote-gap.scene.json --ticks 400 --input games\platformer\play\coyote-gap.input --json
+npx aegis run games\platformer\levels\coyote-gap.scene.json --ticks 2900 --input games\platformer\play\coyote-gap.input --json
 npx aegis test
 ```
 
@@ -279,7 +282,7 @@ import { coyoteGapPlugin } from '@aegis/game-platformer';
 
 const result = await runScene('games\\platformer\\levels\\coyote-gap.scene.json', {
   plugin: coyoteGapPlugin,
-  ticks: 400,
+  ticks: 2900,
   seed: 'poc-platformer',
   input: await readFile('games\\platformer\\play\\coyote-gap.input', 'utf8'),
   captureHistory: true,
@@ -287,10 +290,11 @@ const result = await runScene('games\\platformer\\levels\\coyote-gap.scene.json'
 
 expectSim(result)
   .eventEmitted('level.completed', 1)
-  .eventEmitted('enemy.killed', 1)
-  .eventEmitted('platform.boarded', 1)
+  .eventEmitted('relay.lit', 4)
+  .eventEmitted('enemy.killed', 9)
+  .eventEmitted('cog.collected', 34)
   .eventNotEmitted('player.died')
-  .hashEquals('d813e4e19db7444d');
+  .hashEquals('dbbfb891e25ce957');
 
 result.assertInvariant('the player stays above the kill plane', (world) => {
   const player = world.query({ has: ['Player', 'Transform'] }).one();
