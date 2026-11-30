@@ -776,17 +776,14 @@ more than it looks.
 
 ```text
 # 1. Arrival Bay: shoot the amber breach panel on the east wall to open the blast door.
-aim 90 0 @8
+aim 88 0 @8
 press Fire @20
+aim 0 0 @24
 
-# 2. Detour for the first data core in the bay's north-west corner, then line up on the corridor.
-aim -90 0 @24
-axis Forward 1 24..64
-aim 0 0 @64
+# 2. Sidestep for the first data core in the bay's north-west corner, then line up on the corridor.
+axis Strafe -1 24..64
 axis Forward 1 64..84
-aim 90 0 @84
-axis Forward 1 84..124
-aim 0 0 @124
+axis Strafe 1 84..124
 axis Forward 1 124..188
 
 # 3. Leap the coolant pit — take off just before its south lip.

@@ -43,8 +43,8 @@ import { OVERCHARGE, PURGE_TICKS } from './systems.js';
 export const SCENE = 'games/fps/levels/sector-breach.scene.json';
 /** The seed every Sector Breach run uses. */
 export const SEED = 'poc-fps';
-/** Tick budget of the completing run: `level.completed` lands at t1759; the tail exercises the invariants. */
-export const TICKS = 1900;
+/** Tick budget of the completing run: `level.completed` lands at t1794; the tail exercises the invariants. */
+export const TICKS = 1950;
 
 /**
  * Arrival Bay through the gantry sniper: the breach, K-09, the cargo spine, and the first shot
@@ -52,15 +52,12 @@ export const TICKS = 1900;
  */
 const ARRIVAL_TO_GANTRY = `
   press Fire @4
-  aim 90 0 @8
+  aim 88 0 @8
   press Fire @20
-  aim -90 0 @24
-  axis Forward 1 24..64
-  aim 0 0 @64
+  aim 0 0 @24
+  axis Strafe -1 24..64
   axis Forward 1 64..84
-  aim 90 0 @84
-  axis Forward 1 84..124
-  aim 0 0 @124
+  axis Strafe 1 84..124
   axis Forward 1 124..188
   aim 0 -40 @160
   press Fire @164
@@ -76,11 +73,9 @@ const ARRIVAL_TO_GANTRY = `
   press Fire @366
   aim 42.71 1.7 @372
   press Fire @378
-  aim -90 0 @380
-  axis Forward 1 380..455
-  aim 90 0 @455
-  axis Forward 1 455..500
-  aim 0 0 @500
+  aim 0 0 @380
+  axis Strafe -1 380..455
+  axis Strafe 1 455..500
   axis Forward 1 500..510
   aim 14.6 2.6 @511
   press Fire @512
@@ -89,44 +84,38 @@ const ARRIVAL_TO_GANTRY = `
   press Fire @536
   aim 0 0 @540
   axis Forward 1 540..665
-  aim -90 0 @665
-  axis Forward 1 665..697
-  aim 90 0 @697
-  axis Forward 1 697..759
-  aim 0 0 @759
+  axis Strafe -1 665..697
+  axis Strafe 1 697..759
   axis Forward 1 759..804
   axis Forward 1 804..823
   aim 7.3 0.9 @823
   press Fire @824
 `;
 
-/** The gantry jumps through the last relay: shared by the winning run and the purge probe. */
+/**
+ * The gantry jumps through the last relay — including the reactor fight and the last data core —
+ * shared by the winning run and the purge probe.
+ */
 const GANTRY_TO_RELAYS = `
   aim 0 0 @826
   press Jump @826
   axis Forward 1 826..866
   aim -10.7 1.4 @867
   press Fire @868
-  aim -90 0 @870
-  axis Forward 1 870..895
-  aim 0 0 @895
+  aim 0 0 @870
+  axis Strafe -1 870..895
   press Jump @905
   axis Forward 1 895..951
-  aim 90 0 @951
-  axis Forward 1 951..1006
-  aim 0 0 @1006
+  axis Strafe 1 951..1006
   press Jump @1006
   axis Forward 1 1006..1056
-  aim -90 0 @1056
-  axis Forward 1 1056..1086
-  aim 0 0 @1086
+  axis Strafe -1 1056..1086
   axis Forward 1 1086..1141
   axis Forward 1 1141..1146
   aim 16.39 0 @1146
   press Fire @1147
-  aim 90 0 @1150
-  axis Forward 1 1150..1180
-  aim 0 0 @1180
+  aim 0 0 @1150
+  axis Strafe 1 1150..1180
   axis Forward 1 1180..1240
   aim -20.56 8.6 @1241
   press Fire @1242
@@ -144,24 +133,23 @@ const GANTRY_TO_RELAYS = `
   press Fire @1360
   aim -66.04 1.5 @1364
   press Fire @1368
-  aim 101.3 0 @1372
-  press Fire @1376
-  aim -95.2 0 @1380
-  press Fire @1384
-  aim 18.43 0 @1388
-  press Fire @1392
+  aim 0 0 @1370
+  axis Strafe 1 1370..1412
+  axis Forward -1 1412..1512
+  aim 5.08 0 @1513
+  press Fire @1514
+  aim -59.4 0 @1518
+  press Fire @1522
+  aim -7.83 0 @1526
+  press Fire @1530
 `;
 
-/** Under the purge: the last data core, then the extraction pad. */
+/** Under the purge: up the reactor's east side, across to the extraction gate, onto the pad. */
 const EXTRACTION = `
-  aim 153.43 0 @1394
-  axis Forward 1 1394..1499
-  aim 0 0 @1499
-  axis Forward 1 1499..1653
-  aim -90 0 @1653
-  axis Forward 1 1653..1730
-  aim 0 0 @1730
-  axis Forward 1 1730..1770
+  aim 0 0 @1532
+  axis Forward 1 1532..1692
+  axis Strafe -1 1692..1764
+  axis Forward 1 1764..1800
 `;
 
 /**
@@ -180,7 +168,7 @@ export const SECTOR_BREACH_SCRIPT = ARRIVAL_TO_GANTRY + GANTRY_TO_RELAYS + EXTRA
  * script is caught as a hash drift. If you change the design on purpose, re-derive this from a run
  * and update it deliberately.
  */
-export const GOLDEN_HASH = '506203ad3b4c5fec';
+export const GOLDEN_HASH = 'ef73dd3758599ab0';
 
 /**
  * Golden digest of the **whole per-tick hash timeline**.
@@ -192,7 +180,7 @@ export const GOLDEN_HASH = '506203ad3b4c5fec';
  * `GOLDEN_HASH` **byte-identical**. Digesting every tick's hash is what makes a changed trajectory
  * go red.
  */
-export const GOLDEN_TRAJECTORY = 'acad4435bf78ca7e';
+export const GOLDEN_TRAJECTORY = '8c3fb62bb35db73b';
 
 /**
  * Digest a run's per-tick hash timeline into one comparable value using core's frozen
@@ -283,7 +271,7 @@ function playerAt(result: SimResult, tick: number): { x: number; y: number; z: n
 /**
  * Live, every-tick invariants for the long runs. They are checked as the run executes instead of
  * through `assertInvariant`, which would need `captureHistory` — a snapshot of a 21x91 collision
- * grid on every one of 1,900 ticks.
+ * grid on every one of 1,950 ticks.
  */
 const ALIVE_AND_CLEAR = [
   {
@@ -318,8 +306,8 @@ const ALIVE_AND_CLEAR = [
  *  - **Gantry** — checkpoint and Vaultline overcharge, the sniper, three coolant jumps, a core and
  *    a med kit.
  *  - **Reactor** — a relay shot deflected by its shield, nine crown shots into the Warden, both
- *    escorts, three relays vented; the purge starts and the extraction gate opens.
- *  - **Extraction** — the last core under the purge, then the pad: rank S.
+ *    escorts, the last core, three relays vented; the purge starts and the extraction gate opens.
+ *  - **Extraction** — up the east side and onto the pad inside the purge window: rank S.
  */
 export const sectorBreach = defineGameTest({
   name: 'sector breach: four sectors, the Warden, the relays and extraction under the purge',
@@ -589,7 +577,7 @@ export const sectorBreachPurge = defineGameTest({
   name: 'sector breach (lose): the purge kills a player who does not extract',
   scene: SCENE,
   options: { plugin: sectorBreachPlugin, captureTickHashes: false },
-  ticks: 2600,
+  ticks: 2750,
   seed: SEED,
   input: ARRIVAL_TO_GANTRY + GANTRY_TO_RELAYS,
   expect(result) {

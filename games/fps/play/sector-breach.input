@@ -1,22 +1,20 @@
 # Sector Breach — scripted playthrough (deterministic, tick-addressed).
-# See docs/games/fps.md for the beat-by-beat narrative.
+# See docs/games/fps.md for the beat-by-beat narrative. Movement is Forward/Strafe at yaw 0; aims
+# are only for shots and stay inside a 154-degree window, so a real mouse sweep replays it.
 
 # 0. Wall-occlusion proof. Spawned facing +Z with K-09 dead ahead at z=17 and nothing but the
 #    sealed blast door between us: the ray must stop at that door (hitscan.hit target "wall").
 press Fire @4
 
 # 1. Arrival Bay: shoot the amber breach panel on the east wall to open the blast door.
-aim 90 0 @8
+aim 88 0 @8
 press Fire @20
+aim 0 0 @24
 
-# 2. Detour for the first data core in the bay's north-west corner, then line up on the corridor.
-aim -90 0 @24
-axis Forward 1 24..64
-aim 0 0 @64
+# 2. Sidestep for the first data core in the bay's north-west corner, then line up on the corridor.
+axis Strafe -1 24..64
 axis Forward 1 64..84
-aim 90 0 @84
-axis Forward 1 84..124
-aim 0 0 @124
+axis Strafe 1 84..124
 axis Forward 1 124..188
 
 # 2b. Vertical-aim proof: nose down 40 degrees and fire up the corridor. Level, this shot would hit
@@ -44,13 +42,11 @@ aim -42.71 1.7 @365
 press Fire @366
 aim 42.71 1.7 @372
 press Fire @378
+aim 0 0 @380
 
 # 7. Sweep the west alcove for the second data core.
-aim -90 0 @380
-axis Forward 1 380..455
-aim 90 0 @455
-axis Forward 1 455..500
-aim 0 0 @500
+axis Strafe -1 380..455
+axis Strafe 1 455..500
 axis Forward 1 500..510
 
 # 8. The heavy sentry acquires us past the centre crates: two crown shots inside its telegraph.
@@ -61,15 +57,12 @@ press Fire @524
 # 9. The east lane sentry only fires along its lane — shoot it from outside the lane.
 aim 49.2 1.0 @530
 press Fire @536
+aim 0 0 @540
 
 # 10. Cargo gate opens. Grab the third core in the north-west corner, then through the gate.
-aim 0 0 @540
 axis Forward 1 540..665
-aim -90 0 @665
-axis Forward 1 665..697
-aim 90 0 @697
-axis Forward 1 697..759
-aim 0 0 @759
+axis Strafe -1 665..697
+axis Strafe 1 697..759
 axis Forward 1 759..804
 
 # 11. Coolant Gantry. Stepping to the lip wakes the sniper on the far side (a 45-tick telegraph);
@@ -86,23 +79,18 @@ axis Forward 1 826..866
 # 13. The near sentry is out of its own range but not ours.
 aim -10.7 1.4 @867
 press Fire @868
+aim 0 0 @870
 
 # 14. Fourth data core on the platform's west edge, then the second gap.
-aim -90 0 @870
-axis Forward 1 870..895
-aim 0 0 @895
+axis Strafe -1 870..895
 press Jump @905
 axis Forward 1 895..951
 
 # 15. Round the crate for the med kit, then the wide third gap.
-aim 90 0 @951
-axis Forward 1 951..1006
-aim 0 0 @1006
+axis Strafe 1 951..1006
 press Jump @1006
 axis Forward 1 1006..1056
-aim -90 0 @1056
-axis Forward 1 1056..1086
-aim 0 0 @1086
+axis Strafe -1 1056..1086
 axis Forward 1 1086..1141
 
 # 16. Reactor Core. Step into the room with the reactor column between us and the Warden. A relay
@@ -110,12 +98,11 @@ axis Forward 1 1086..1141
 axis Forward 1 1141..1146
 aim 16.39 0 @1146
 press Fire @1147
+aim 0 0 @1150
 
 # 16b. Step out on the column's east side: the Warden acquires us with a 45-tick telegraph and we
 #      start working its crown - nine overcharged crown shots.
-aim 90 0 @1150
-axis Forward 1 1150..1180
-aim 0 0 @1180
+axis Strafe 1 1150..1180
 axis Forward 1 1180..1240
 aim -20.56 8.6 @1241
 press Fire @1242
@@ -135,22 +122,21 @@ aim 36.87 3 @1359
 press Fire @1360
 aim -66.04 1.5 @1364
 press Fire @1368
+aim 0 0 @1370
 
-# 18. The relays drop their shields with the Warden: vent all three. The purge starts.
-aim 101.3 0 @1372
-press Fire @1376
-aim -95.2 0 @1380
-press Fire @1384
-aim 18.43 0 @1388
-press Fire @1392
+# 18. The relays drop their shields with the Warden. Back down the east side for the last data core,
+#     where all three relays are in view, and vent them. The purge starts.
+axis Strafe 1 1370..1412
+axis Forward -1 1412..1512
+aim 5.08 0 @1513
+press Fire @1514
+aim -59.4 0 @1518
+press Fire @1522
+aim -7.83 0 @1526
+press Fire @1530
+aim 0 0 @1532
 
-# 19. Twenty seconds. Detour for the last data core in the south-east corner, then extract.
-aim 153.43 0 @1394
-axis Forward 1 1394..1499
-aim 0 0 @1499
-axis Forward 1 1499..1653
-aim -90 0 @1653
-axis Forward 1 1653..1730
-aim 0 0 @1730
-axis Forward 1 1730..1770
-
+# 19. Twenty seconds: up the east side, across to the extraction gate, onto the pad.
+axis Forward 1 1532..1692
+axis Strafe -1 1692..1764
+axis Forward 1 1764..1800

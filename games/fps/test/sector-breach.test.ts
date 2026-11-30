@@ -102,9 +102,10 @@ function commandsOf(script: string): string[] {
  * so the shape is a cross-package contract and not this session's to change alone. Reported.
  *
  * The four-sector expansion grew the grid from 11x21 to 21x91 cells and the run from 600 to
- * 1,900 ticks. Measured alone afterwards (vitest, otherwise idle 16-core machine): **9.3 s** for
- * this case — per-tick hashing has since become far cheaper than the figures above, so the larger
- * world still costs less than the original measurements. The 120 s root remains the bound.
+ * 1,950 ticks. Measured alone on a 1,900-tick draft of the route (vitest, otherwise idle 16-core
+ * machine): **9.3 s** for this case — per-tick hashing has since become far cheaper than the
+ * figures above, so the larger world still costs less than the original measurements. The 120 s
+ * root remains the bound.
  *
  * Re-derive rather than trust — and record what the machine was doing when you do:
  * `node node_modules/vitest/vitest.mjs run --reporter=json --outputFile=t.json`

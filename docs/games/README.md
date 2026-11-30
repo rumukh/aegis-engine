@@ -15,7 +15,7 @@ behaviour is a pure function of the tick.
 | ---------------------------------- | ------------ | -------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`platformer.md`](./platformer.md) | `platformer` | **Coyote Gap**       | ~360 ticks (~6 s)                                  | Gravity, tile collision, coyote/buffer timing windows, **moving-platform (non-static) collision**                                                                            |
 | [`iso.md`](./iso.md)               | `iso`        | **The Server Vault** | ~900 ticks (~15 s)                                 | Grid **pathfinding**, click-to-move, **dynamic repath** on a mutated grid, deterministic patrol + detection, **real-time cooldown combat** (`enemy.killed` + `damage.taken`) |
-| [`fps.md`](./fps.md)               | `fps`        | **Sector Breach**    | ~1,760 ticks (~29 s) scripted; 5–10 min first play | Look-**steered raycasting/hitscan**, capsule movement, **3D gravity + jump**, `Health` damage, telegraphed sentry AI, checkpoints/reboots, score and rank                    |
+| [`fps.md`](./fps.md)               | `fps`        | **Sector Breach**    | ~1,800 ticks (~30 s) scripted; 5–10 min first play | Look-**steered raycasting/hitscan**, capsule movement, **3D gravity + jump**, `Health` damage, telegraphed sentry AI, checkpoints/reboots, score and rank                    |
 
 ## Why these three cover the engine's surface
 

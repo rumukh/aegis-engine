@@ -42,7 +42,7 @@ reactor blooms behind it. The HUD shows the final score and rank.
 
 The original game was a single room: its scripted run completed at **t240 (4 s)** and a first-time
 human finished it in well under a minute. The scripted perfect run of the campaign — every crown
-shot, every core — completes at **t1759 (29 s)**. That run knows where everything is; a first-time
+shot, every core — completes at **t1794 (30 s)**. That run knows where everything is; a first-time
 player discovers each sector, takes cover, misses shots (non-crown hits halve the damage), reboots
 after falls and hunts the five cores, and should expect **roughly 5–10 minutes** to a first
 extraction. Ranks, cores and the time bonus give a reason to replay.
@@ -217,7 +217,7 @@ occlusion proof, the pit fall at t146 and the wall-slide probe are unchanged.
 
 The long runs check their whole-timeline invariants **live** (`RunOptions.invariants`) rather than
 through `assertInvariant`, which would need `captureHistory` — a snapshot of the 21×91 grid on every
-one of 1,900 ticks. The wall-penetration check re-derives overlap from the grid's `solid` flags
+one of 1,950 ticks. The wall-penetration check re-derives overlap from the grid's `solid` flags
 (only the cells around the capsule) instead of asking the mode's solver whether it was right.
 
 ## Events emitted
@@ -245,23 +245,26 @@ one of 1,900 ticks. The wall-penetration check re-derives overlap from the grid'
 ## The scripted playthrough
 
 `play/sector-breach.input` (ADR-0004 DSL) narrates every beat in its comments; the game test inlines
-the same commands (a drift test pins the two). It completes at **t1759**; the test runs **1,900
-ticks**. Its beats:
+the same commands (a drift test pins the two). It completes at **t1794**; the test runs **1,950
+ticks**. All movement is `Forward`/`Strafe` at yaw 0 (backward for the one retreat); aims are only
+for shots and stay inside a 154° window, so a real mouse sweep of a 1280 px viewport replays the
+whole route — `poc/capture.mjs` refuses a script whose look sweep does not fit. Its beats:
 
 0. **Occlusion proof** (t4): fired at the sealed blast door, the ray stops at the wall 5.5 u away
    instead of reaching K-09 behind it.
-1. **Breach panel** (t20): yaw 90° and shoot it — look steers the ray.
+1. **Breach panel** (t20): yaw 88° and shoot it — look steers the ray.
 2. **First data core**, then the **pitch proof** (t164): pitched 40° down, a shot that would hit K-09
    level passes under it.
 3. **The jump** (t188) over the coolant, and a **crown shot** (t240) that one-shots K-09.
-4. **Cargo Spine** (t366–t378): both flank sentries acquire together; two crown shots inside their
+4. **Cargo Spine** (t366–t536): both flank sentries acquire together; two crown shots inside their
    30-tick telegraph — a double takedown. Then two cores, the heavy (two crowns inside its
    telegraph) and the lane sentry, shot from outside its lane.
-5. **Gantry** (t782–t1086): checkpoint, overcharge, the sniper dropped from the near lip, three
+5. **Gantry** (t782–t1141): checkpoint, overcharge, the sniper dropped from the near lip, three
    jumps, a core and a med kit.
-6. **Reactor** (t1147–t1392): a relay shot deflected by its shield; nine overcharged crown shots on
-   the Warden from the column's east side; both escorts; three relays vented. The purge starts.
-7. **Extraction** (t1394–t1759): the last core under the purge, then the pad. Rank S.
+6. **Reactor** (t1147–t1530): a relay shot deflected by its shield; nine overcharged crown shots on
+   the Warden from the column's east side; both escorts; back down the east side for the last core,
+   where all three relays are in view; three relays vented. The purge starts.
+7. **Extraction** (t1532–t1794): up the east side, across to the gate, onto the pad. Rank S.
 
 Notes:
 
@@ -272,10 +275,11 @@ Notes:
   is within range and field of view but behind the reactor column. Without the probe it opens fire
   through the column, and the run fails by name (the health-floor invariant at t1242, and the pinned
   `damage.taken ×3` and final `Health === 78`).
-- In the browser the look is whole mouse pixels (0.14° each), so the DOM replay of this script is a
-  few hundredths of a degree off the script's aims. It still plays the full route to rank S, one
-  tick later (t1760); `test/breach-showcase.browser.test.ts` checks the browser against a headless
-  run of exactly those frames rather than against the script's golden.
+- In the browser the look is whole mouse pixels (0.14° each), so the DOM replay of this script
+  aims a few hundredths of a degree off the script's aims. Because movement never depends on yaw,
+  it still plays the full route to rank S on the same tick (t1794);
+  `test/breach-showcase.browser.test.ts` checks the browser against a headless run of exactly those
+  frames rather than against the script's golden.
 
 ## The gameplay assertions
 

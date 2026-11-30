@@ -158,11 +158,8 @@ function plan(text: string, ticks: number): DomInputPlan {
   return compileDomInput(parsed.value.frames(ticks), BINDINGS.fps);
 }
 
-/**
- * The win route's DOM plan ends the tick after extraction (t1760 with whole-pixel aims, one tick
- * after the script's own t1759): from then on the win ending owns input.
- */
-const WIN_TICKS = 1761;
+/** The win route's DOM plan ends the tick after extraction (t1794): from then on the win ending owns input. */
+const WIN_TICKS = 1795;
 const win = plan(readFileSync('games/fps/play/sector-breach.input', 'utf8'), WIN_TICKS);
 assert.equal(typeof sectorBreachPitDeath.input, 'string');
 assert.equal(typeof sectorBreachWallSlide.input, 'string');
@@ -504,8 +501,9 @@ describe('Sector Breach complete browser showcase', () => {
             [869, 'gantry'],
             [1148, 'relay-shielded'],
             [1243, 'warden'],
-            [1393, 'purge'],
-            [1760, 'extraction'],
+            [1508, 'last-core'],
+            [1531, 'purge'],
+            [1794, 'extraction'],
             [WIN_TICKS, 'win'],
           ]),
         );

@@ -315,7 +315,7 @@ export const fps = {
   packageDir: 'games/fps',
   scene: 'games/fps/levels/sector-breach.scene.json',
   script: 'games/fps/play/sector-breach.input',
-  scriptTicks: 1900,
+  scriptTicks: 1950,
   acceptance: {
     winEvent: 'level.completed',
     playerName: 'player',

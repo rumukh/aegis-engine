@@ -119,7 +119,7 @@ handed to the ending once `level.completed` lands; Restart returns to Arrival Ba
 
 The legacy environment and trigger rendering is explicitly replaced, not deleted.
 The existing collision-debug toggle still reveals the original level, hit boxes and
-hazard volumes. The scene, plugin, 1,900-tick winning input, the pit-death, purge and
+hazard volumes. The scene, plugin, 1,950-tick winning input, the pit-death, purge and
 checkpoint-reboot routes, the 200-tick wall-sliding probe and the final/trajectory golden
 literals remain authoritative. The normal `npm run play` and `npm run build:site`
 composition paths use the same manifest.
