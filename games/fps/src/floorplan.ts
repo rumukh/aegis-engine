@@ -75,4 +75,4 @@ export function floorplanFromTilemap(
 }
 
 /** Where Sector Breach's floorplan sits in world space: cell (0, height-1) centre. */
-export const SECTOR_BREACH_ORIGIN: { x: number; z: number } = { x: -5, z: 0 };
+export const SECTOR_BREACH_ORIGIN: { x: number; z: number } = { x: -10, z: 0 };

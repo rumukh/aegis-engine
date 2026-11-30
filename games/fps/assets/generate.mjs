@@ -189,22 +189,38 @@ const labelLines = [
   ['SECTOR 09', 'ORBITAL TRANSIT', [220, 228, 213]],
   ['BREACH LOCK', 'SHOOT PANEL >', [255, 182, 72]],
   ['COOLANT', 'GAP 02M / JUMP', [88, 222, 230]],
-  ['EXTRACTION', 'AIRLOCK 07 >', [104, 239, 181]],
+  ['AIRLOCK 07', 'CARGO SPINE >', [104, 239, 181]],
   ['KESTREL', 'K-09 SECURITY', [255, 164, 66]],
   ['VAULTLINE', 'V-7 / COIL RIFLE', [187, 219, 229]],
   ['PRESSURE', 'SEALED / 080', [213, 226, 225]],
   ['DANGER', 'THERMAL CONDUIT', [255, 170, 55]],
 ];
-labelLines.forEach(([title, subtitle, color], i) => {
-  const y = i * 64;
-  labels.rect(0, y, 512, 2, color);
-  labels.rect(10, y + 12, 5, 40, color);
-  labels.text(title, 30, y + 9, 4, color);
-  labels.text(subtitle, 31, y + 44, 2, [153, 179, 187]);
-  for (let x = 450; x < 500; x += 8) {
-    labels.rect(x, y + 12, 3, 36, color);
-  }
-});
+function letter(raster, lines) {
+  lines.forEach(([title, subtitle, color], i) => {
+    const y = i * 64;
+    raster.rect(0, y, 512, 2, color);
+    raster.rect(10, y + 12, 5, 40, color);
+    raster.text(title, 30, y + 9, 4, color);
+    raster.text(subtitle, 31, y + 44, 2, [153, 179, 187]);
+    for (let x = 450; x < 500; x += 8) {
+      raster.rect(x, y + 12, 3, 36, color);
+    }
+  });
+}
+letter(labels, labelLines);
+
+// The expanded facility's wayfinding: sector headers, relay plates and pickup/beacon labels.
+const labels2 = new Raster(512, 512, [13, 28, 38]);
+letter(labels2, [
+  ['GANTRY', 'GAPS 2M 2M 3M / JUMP', [88, 222, 230]],
+  ['REACTOR', 'WARDEN W-01 / DANGER', [255, 112, 72]],
+  ['EXTRACTION', 'PAD 09 / PURGE SAFE', [104, 239, 181]],
+  ['RELAY', 'COOLANT VENT >', [255, 182, 72]],
+  ['CHECKPOINT', 'SUIT REBOOT STATION', [104, 239, 181]],
+  ['DATA CORE', 'ARCHIVE SHARD', [88, 222, 230]],
+  ['MED KIT', 'SUIT SEALANT', [104, 239, 181]],
+  ['OVERCHARGE', 'V-7 COIL BOOST', [255, 182, 72]],
+]);
 
 const hazard = new Raster(128, 128, [225, 151, 37]);
 for (let y = 0; y < 128; y++) {
@@ -242,6 +258,7 @@ const textures = {
   'deck-albedo.png': deck,
   'deck-normal.png': normalFrom(deck, 2.3),
   'signage.png': labels,
+  'signage-2.png': labels2,
   'hazard-stripes.png': hazard,
 };
 const textureBytes = new Map();
@@ -284,6 +301,13 @@ const MATERIALS = {
     metal: 0,
     rough: 0.75,
     map: 'signage.png',
+  },
+  screen2: {
+    color: [1, 1, 1, 1],
+    emission: [0.55, 0.65, 0.65],
+    metal: 0,
+    rough: 0.75,
+    map: 'signage-2.png',
   },
   coolant: { color: [0.018, 0.22, 0.28, 1], emission: [0.025, 0.22, 0.3], metal: 0.55, rough: 0.2 },
 };
@@ -364,6 +388,13 @@ class Model {
     this.triangle(node, material, a, c, d, [uv[0], uv[2], uv[3]]);
   }
   box(node, material, center, size) {
+    this.faces(node, material, center, size, [0, 1, 2, 3, 4, 5]);
+  }
+  /**
+   * Selected faces of an axis-aligned box: 0 −Z, 1 +Z, 2 +X, 3 −X, 4 +Y, 5 −Y. Wall dressing
+   * that is only ever seen from the room emits just its room-facing side.
+   */
+  faces(node, material, center, size, which) {
     const [x, y, z] = center;
     const [w, h, d] = size.map((value) => value / 2);
     const p = [
@@ -385,6 +416,7 @@ class Model {
       [4, 0, 1, 5],
     ];
     faces.forEach((face, index) => {
+      if (!which.includes(index)) return;
       const uv =
         index < 4
           ? [
@@ -401,6 +433,44 @@ class Model {
             ];
       this.quad(node, material, ...face.map((i) => p[i]), uv);
     });
+  }
+  /** The upward-facing top of a box only: a deck whose sides and underside are never seen. */
+  top(node, material, center, size) {
+    const [x, y, z] = center;
+    const [w, d] = [size[0] / 2, size[1] / 2];
+    this.quad(
+      node,
+      material,
+      [x - w, y, z - d],
+      [x - w, y, z + d],
+      [x + w, y, z + d],
+      [x + w, y, z - d],
+      [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+        [1, 0],
+      ],
+    );
+  }
+  /** The downward-facing underside of a box only: a ceiling panel seen from the deck below. */
+  under(node, material, center, size) {
+    const [x, y, z] = center;
+    const [w, d] = [size[0] / 2, size[1] / 2];
+    this.quad(
+      node,
+      material,
+      [x - w, y, z + d],
+      [x - w, y, z - d],
+      [x + w, y, z - d],
+      [x + w, y, z + d],
+      [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+        [1, 0],
+      ],
+    );
   }
   bevel(node, material, center, size, inset = 0.05) {
     const [x, y, z] = center;
@@ -448,7 +518,7 @@ class Model {
       this.triangle(node, material, cap(1), b[order[0]], b[order[1]]);
     }
   }
-  sign(node, center, width, height, row, facing = 'south') {
+  sign(node, center, width, height, row, facing = 'south', material = 'screen') {
     const [x, y, z] = center;
     const uvs = [
       [0, (row + 1) / 8],
@@ -461,7 +531,7 @@ class Model {
     if (facing === 'south')
       this.quad(
         node,
-        'screen',
+        material,
         [x + w, y - h, z],
         [x - w, y - h, z],
         [x - w, y + h, z],
@@ -471,7 +541,7 @@ class Model {
     if (facing === 'west')
       this.quad(
         node,
-        'screen',
+        material,
         [x, y - h, z - w],
         [x, y - h, z + w],
         [x, y + h, z + w],
@@ -481,7 +551,7 @@ class Model {
     if (facing === 'east')
       this.quad(
         node,
-        'screen',
+        material,
         [x, y - h, z + w],
         [x, y - h, z - w],
         [x, y + h, z - w],
@@ -650,112 +720,175 @@ class Model {
 
 function environment() {
   const model = new Model('Sector09_OrbitalFacility');
-  const zones = [
-    model.node('ArrivalBay'),
-    model.node('BreachThroat'),
-    model.node('CoolantTransfer'),
-    model.node('SecurityAirlock'),
+  // One node per zone, merged by material: each sector is a handful of draw calls.
+  const ZONES = [
+    ['ArrivalBay', 5.5],
+    ['BreachThroat', 9.5],
+    ['CoolantTransfer', 14.5],
+    ['SecurityAirlock', 20.5],
+    ['CargoSpine', 41.5],
+    ['CoolantGantry', 63.5],
+    ['ReactorCore', 85.5],
+    ['ExtractionBay', Infinity],
   ];
-  const zone = (z) => zones[z < 5.5 ? 0 : z < 9.5 ? 1 : z < 14.5 ? 2 : 3];
+  const zones = ZONES.map(([name]) => model.node(name));
+  const zone = (z) => zones[ZONES.findIndex(([, limit]) => z < limit)];
   const at = (col, row) => floorplan.legend[floorplan.rows[row]?.[col]];
+  const keyAt = (col, row) => floorplan.rows[row]?.[col];
+  const worldX = (col) => floorplan.origin.x + col;
+  const worldZ = (row) => floorplan.origin.z + floorplan.height - 1 - row;
+  const SIDES = [
+    [0, 1, 'south'],
+    [0, -1, 'north'],
+    [1, 0, 'east'],
+    [-1, 0, 'west'],
+  ];
   for (let row = 0; row < floorplan.height; row++) {
     for (let col = 0; col < floorplan.width; col++) {
       const cell = at(col, row);
-      const x = floorplan.origin.x + col;
-      const z = floorplan.origin.z + floorplan.height - 1 - row;
+      const x = worldX(col);
+      const z = worldZ(row);
       const node = zone(z);
+      if (cell.solid && !cell.door && cell.ceil < 3.9) {
+        // A cargo container: freestanding cover under the deck ceiling, not a bulkhead.
+        const h = cell.ceil;
+        model.bevel(node, 'armor', [x, h / 2, z], [0.98, h - 0.02, 0.98], 0.06);
+        for (const y of [0.35, h - 0.45]) model.box(node, 'amber', [x, y, z], [1, 0.12, 1]);
+        model.box(node, 'edge', [x, h - 0.02, z], [0.9, 0.04, 0.9]);
+        model.under(node, 'dark', [x, 4, z], [1, 1]);
+        continue;
+      }
       if (cell.solid && !cell.door) {
-        for (const [dc, dr, face] of [
-          [0, 1, 'south'],
-          [0, -1, 'north'],
-          [1, 0, 'east'],
-          [-1, 0, 'west'],
-        ]) {
+        const reactor = keyAt(col, row) === 'R';
+        for (const [dc, dr, face] of SIDES) {
           const neighbor = at(col + dc, row + dr);
           if (neighbor === undefined || (neighbor.solid && !neighbor.door)) continue;
           const horizontal = dc !== 0;
           const cx = x + dc * 0.505;
           const cz = z - dr * 0.505;
+          // Only the room-facing side of each trim is ever visible: emit just that face.
+          const front = dc === 1 ? 2 : dc === -1 ? 3 : dr === 1 ? 0 : 1;
+          const panel = (material, c, s, extra = []) =>
+            model.faces(node, material, c, s, [front, ...extra]);
+          if (reactor) {
+            // The reactor column: dark containment plates split by glowing coolant channels.
+            panel(
+              'wall',
+              [cx - dc * 0.026, 1.94, cz + dr * 0.026],
+              horizontal ? [0.05, 3.88, 1] : [1, 3.88, 0.05],
+            );
+            panel(
+              'coolant',
+              [cx - dc * 0.012, 1.9, cz + dr * 0.012],
+              horizontal ? [0.024, 3.2, 0.7] : [0.7, 3.2, 0.024],
+            );
+            panel(
+              'cyan',
+              [cx - dc * 0.006, 1.9, cz + dr * 0.006],
+              horizontal ? [0.012, 3.0, 0.08] : [0.08, 3.0, 0.012],
+            );
+            continue;
+          }
           // Dress inward into the solid cell, not across the player's collision boundary.
           if (horizontal) {
-            model.box(node, 'wall', [cx - dc * 0.026, 1.56, z], [0.05, 3.12, 1]);
-            model.box(node, 'wall', [cx - dc * 0.026, 3.715, z], [0.05, 0.33, 1]);
-            model.box(node, 'dark', [x + dc * 0.3, 3.335, z], [0.05, 0.43, 1]);
+            panel('wall', [cx - dc * 0.026, 1.56, z], [0.05, 3.12, 1]);
+            panel('wall', [cx - dc * 0.026, 3.715, z], [0.05, 0.33, 1], [5]);
+            panel('dark', [x + dc * 0.3, 3.335, z], [0.05, 0.43, 1]);
           } else {
-            model.box(node, 'wall', [x, 1.94, cz + dr * 0.026], [1, 3.88, 0.05]);
+            panel('wall', [x, 1.94, cz + dr * 0.026], [1, 3.88, 0.05]);
           }
           for (const y of [0.18, 2.75, 3.74]) {
-            model.box(
-              node,
+            panel(
               'edge',
               [cx - dc * 0.012, y, cz + dr * 0.012],
               horizontal ? [0.024, 0.1, 1] : [1, 0.1, 0.024],
             );
           }
-          model.box(
-            node,
+          panel(
             'dark',
             [cx - dc * 0.01, 1.9, cz + dr * 0.01],
             horizontal ? [0.022, 3.8, 0.045] : [0.045, 3.8, 0.022],
           );
           if ((col + row) % 2 === 0 && z > 9) {
-            model.box(
-              node,
-              cell.hazard ? 'cyan' : 'warm',
+            panel(
+              neighbor.hazard ? 'cyan' : 'warm',
               [cx - dc * 0.009, 2.94, cz + dr * 0.009],
               horizontal ? [0.02, 0.1, 0.64] : [0.64, 0.1, 0.02],
             );
           }
-          if (face === 'east' || face === 'west') {
+          if ((face === 'east' || face === 'west') && z < 21) {
             model.cylinder(node, 'copper', [x + dc * 0.42, 3.32, z], 0.075, 1, 2);
             model.cylinder(node, 'dark', [x + dc * 0.42, 3.32, z], 0.08, 0.075, 2);
           }
         }
         continue;
       }
-      model.box(node, cell.hazard ? 'dark' : 'deck', [x, cell.floor - 0.12, z], [1, 0.24, 1]);
-      model.box(node, 'dark', [x, 4.1, z], [1, 0.2, 1]);
-      if ((col + row) % 3 === 0) model.box(node, 'edge', [x, 3.96, z], [0.045, 0.08, 1]);
-      if (cell.hazard) {
-        model.box(node, 'coolant', [x, -0.5175, z], [1, 0.035, 1]);
-        for (const offset of [-0.29, 0.28]) {
-          model.box(node, 'cyan', [x + offset, -0.496, z], [0.015, 0.005, 0.78]);
-        }
+      model.top(node, cell.hazard ? 'dark' : 'deck', [x, cell.floor, z], [1, 1]);
+      model.under(node, 'dark', [x, 4, z], [1, 1]);
+      if ((col + row) % 3 === 0) model.faces(node, 'edge', [x, 3.96, z], [0.045, 0.08, 1], [5]);
+      if (!cell.hazard) continue;
+      model.top(node, 'coolant', [x, -0.5, z], [1, 1]);
+      for (const offset of [-0.29, 0.28]) {
+        model.top(node, 'cyan', [x + offset, -0.4935, z], [0.015, 0.78]);
+      }
+      // Deep pit walls make the missing deck unmistakable; there is no collision-free fake bridge.
+      for (const [dc, dr] of SIDES) {
+        const neighbor = at(col + dc, row + dr);
+        if (neighbor === undefined || neighbor.hazard) continue;
+        const horizontal = dc !== 0;
+        const bx = x + dc * 0.51;
+        const bz = z - dr * 0.51;
+        const inward = dc === 1 ? 3 : dc === -1 ? 2 : dr === 1 ? 1 : 0;
+        model.faces(node, 'wall', [bx, -1.5, bz], horizontal ? [0.02, 3, 1] : [1, 3, 0.02], [
+          inward,
+        ]);
+        if (neighbor.solid) continue;
+        // Hazard striping on the walkable lip, a few millimetres proud of the deck.
+        model.top(
+          node,
+          'hazard',
+          [x + dc * 0.6, 0.006, z - dr * 0.6],
+          horizontal ? [0.2, 1] : [1, 0.2],
+        );
       }
     }
   }
-  // Deep pit walls make the missing deck unmistakable; there is no collision-free fake bridge.
-  const pit = zones[2];
-  for (const x of [-1.51, 1.51]) model.box(pit, 'wall', [x, -1.5, 12.5], [0.02, 3, 2]);
-  for (const z of [11.49, 13.51]) {
-    model.box(pit, 'wall', [0, -1.5, z], [3, 3, 0.02]);
-    model.box(pit, 'hazard', [0, 0.003, z + (z < 12 ? -0.1 : 0.1)], [3, 0.006, 0.2]);
-  }
+  // Coolant-transfer lip markers around the original pit.
   for (const x of [-1.25, 1.25]) {
     for (const z of [10.15, 14.2]) {
-      model.box(pit, 'dark', [x, 0.065, z], [0.3, 0.13, 0.32]);
-      model.box(pit, 'cyan', [x, 0.135, z], [0.2, 0.016, 0.19]);
+      model.box(zones[2], 'dark', [x, 0.065, z], [0.3, 0.13, 0.32]);
+      model.box(zones[2], 'cyan', [x, 0.135, z], [0.2, 0.016, 0.19]);
     }
   }
   // Flush wayfinding: small architectural lights, not a field of arbitrary decorative props.
-  for (const z of [1, 3, 9, 10, 14, 15, 17, 19]) {
+  const fixtures = [
+    ...[1, 3, 9, 10, 14, 15, 17, 19].map((z) => [z, z < 5 || z > 15 ? 2.2 : 0.55, 'white']),
+    ...[22, 43, 65].map((z) => [z, 0.55, 'white']),
+    ...[26, 30, 34, 38].map((z) => [z, 6.5, 'white']),
+    ...[46, 50, 55, 61].map((z) => [z, 2.2, 'cyan']),
+    ...[68, 72, 80, 84].map((z) => [z, 6.5, 'cyan']),
+    ...[87, 89].map((z) => [z, 1.4, 'green']),
+  ];
+  for (const [z, width, light] of fixtures) {
     const n = zone(z);
-    const width = z < 5 || z > 15 ? 2.2 : 0.55;
     for (const x of [-width, width]) {
       model.box(n, 'edge', [x, 3.94, z], [0.28, 0.1, 0.78]);
-      model.box(n, z > 10 && z < 15 ? 'cyan' : 'white', [x, 3.88, z], [0.18, 0.014, 0.66]);
+      model.box(n, z > 10 && z < 15 ? 'cyan' : light, [x, 3.88, z], [0.18, 0.014, 0.66]);
     }
   }
   model.sign(zones[0], [0, 3.05, 5.488], 3.6, 0.45, 0);
   model.sign(zones[0], [4.488, 2.95, 2], 2.8, 0.35, 1, 'west');
   model.sign(zones[2], [0, 3.4, 11.48], 2.8, 0.35, 2);
   model.sign(zones[3], [0, 3.05, 19.488], 3.5, 0.44, 3);
+  // Sector headers over each gate, and a plate above every reactor relay.
+  model.sign(zones[4], [0, 3.05, 40.488], 3.5, 0.44, 0, 'south', 'screen2');
+  model.sign(zones[5], [0, 3.05, 62.488], 3.5, 0.44, 1, 'south', 'screen2');
+  model.sign(zones[6], [0, 3.05, 84.488], 3.5, 0.44, 2, 'south', 'screen2');
+  model.sign(zones[6], [8.488, 2.95, 77], 2.2, 0.28, 3, 'west', 'screen2');
+  model.sign(zones[6], [-8.488, 2.95, 77], 2.2, 0.28, 3, 'east', 'screen2');
+  model.sign(zones[6], [5, 2.95, 84.488], 2.2, 0.28, 3, 'south', 'screen2');
   for (const x of [-3.5, 3.5]) {
-    model.bevel(zones[3], 'dark', [x, 1.5, 19.53], [1.3, 3, 0.1], 0.12);
-    for (let y = 0.5; y < 2.8; y += 0.4) {
-      model.box(zones[3], 'edge', [x, y, 19.47], [0.95, 0.22, 0.03]);
-      model.box(zones[3], 'cyan', [x + 0.35, y, 19.443], [0.055, 0.075, 0.012]);
-    }
+    model.bevel(zones[7], 'dark', [x * 0.5, 1.5, 89.53], [1.3, 3, 0.1], 0.12);
   }
   // Arrival-bay service stacks occupy the already-solid upper wall, never walkable floor.
   for (const x of [-2.8, 2.8]) {
@@ -765,9 +898,16 @@ function environment() {
       model.box(zones[0], 'warm', [x + 0.39, y, 5.445], [0.04, 0.34, 0.02]);
     }
   }
+  // Security-room equipment racks flank Airlock 07 in the solid north wall.
+  for (const x of [-3.5, 3.5]) {
+    model.bevel(zones[3], 'dark', [x, 1.5, 19.53], [1.3, 3, 0.1], 0.12);
+    for (let y = 0.5; y < 2.8; y += 0.4) {
+      model.box(zones[3], 'edge', [x, y, 19.47], [0.95, 0.22, 0.03]);
+      model.box(zones[3], 'cyan', [x + 0.35, y, 19.443], [0.055, 0.075, 0.012]);
+    }
+  }
   return model;
 }
-
 function robot() {
   const m = new Model('Kestrel_K09_SecurityRobot');
   const body = m.node('Chassis', 0, [0, 1.1, 0]);
@@ -887,6 +1027,41 @@ function robot() {
     },
   ];
   m.animation('Shutdown', shutdown);
+  // Telegraph: the optic head lifts and the weapon arm comes up level while K-series acquire.
+  m.animation('Alert', [
+    {
+      node: head,
+      path: 'translation',
+      times: [0, 0.25, 0.5],
+      values: [
+        [0, 0.16, -0.03],
+        [0, 0.17, -0.03],
+        [0, 0.16, -0.03],
+      ],
+    },
+    {
+      node: rightArm,
+      path: 'translation',
+      times: [0, 0.5],
+      values: [
+        [0.31, 0.3, -0.05],
+        [0.31, 0.3, -0.05],
+      ],
+    },
+  ]);
+  // A hit knocks the chassis back before the servos recover.
+  m.animation('Stagger', [
+    {
+      node: body,
+      path: 'rotation',
+      times: [0, 0.05, 0.17],
+      values: [
+        [0, 0, 0, 1],
+        [-0.09, 0, 0, 0.995942],
+        [0, 0, 0, 1],
+      ],
+    },
+  ]);
   // A dead snapshot can arrive without its event; do not loop the collapse from that state.
   m.animation(
     'Offline',
@@ -1029,6 +1204,106 @@ function panel() {
       ],
     },
   ]);
+  // The terminal unlocked pose, for state-driven relays that may be reconstructed mid-run.
+  m.animation('Vented', [
+    {
+      node: indicator,
+      path: 'scale',
+      times: [0, 1],
+      values: [
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
+    },
+    {
+      node: status,
+      path: 'scale',
+      times: [0, 1],
+      values: [
+        [1, 1, 1],
+        [1, 1, 1],
+      ],
+    },
+  ]);
+  return m;
+}
+
+/** A data core: a cyan archive shard held in a graphite cradle. Feet at origin, about 1.1 m tall. */
+function dataCore() {
+  const m = new Model('DataCore_ArchiveShard');
+  m.cylinder(0, 'dark', [0, 0.03, 0], 0.22, 0.06);
+  m.cylinder(0, 'edge', [0, 0.075, 0], 0.16, 0.03);
+  const shard = m.node('Shard', 0, [0, 0.78, 0], [0, 0.3826834, 0, 0.9238795]);
+  m.bevel(shard, 'cyan', [0, 0, 0], [0.16, 0.42, 0.16], 0.07);
+  m.bevel(shard, 'white', [0, 0.27, 0], [0.09, 0.12, 0.09], 0.04);
+  m.bevel(shard, 'white', [0, -0.27, 0], [0.09, 0.12, 0.09], 0.04);
+  for (const angle of [0, 2.0943951, 4.1887902]) {
+    const x = Math.cos(angle) * 0.19;
+    const z = Math.sin(angle) * 0.19;
+    m.box(0, 'edge', [x, 0.42, z], [0.035, 0.72, 0.035]);
+    m.box(0, 'copper', [x * 0.75, 0.79, z * 0.75], [0.05, 0.03, 0.05]);
+  }
+  m.cylinder(0, 'copper', [0, 0.79, 0], 0.15, 0.025);
+  m.sign(0, [0, 0.16, -0.17], 0.3, 0.038, 5, 'south', 'screen2');
+  return m;
+}
+
+/** A med kit: a sealed suit-sealant case on a short stand, green cross toward every side. */
+function medKit() {
+  const m = new Model('MedKit_SuitSealant');
+  m.box(0, 'dark', [0, 0.25, 0], [0.12, 0.5, 0.12]);
+  m.bevel(0, 'white', [0, 0.68, 0], [0.46, 0.3, 0.3], 0.05);
+  m.box(0, 'dark', [0, 0.85, 0], [0.2, 0.04, 0.05]);
+  for (const z of [-0.152, 0.152]) {
+    m.box(0, 'green', [0, 0.68, z], [0.17, 0.05, 0.008]);
+    m.box(0, 'green', [0, 0.68, z], [0.05, 0.17, 0.008]);
+  }
+  for (const x of [-0.232, 0.232]) {
+    m.box(0, 'green', [x, 0.68, 0], [0.008, 0.05, 0.17]);
+    m.box(0, 'green', [x, 0.68, 0], [0.008, 0.17, 0.05]);
+  }
+  m.sign(0, [0, 0.58, -0.153], 0.36, 0.045, 6, 'south', 'screen2');
+  return m;
+}
+
+/** The Vaultline overcharge: an amber coil module that clips onto the V-7. */
+function overchargeModule() {
+  const m = new Model('Vaultline_Overcharge');
+  m.box(0, 'dark', [0, 0.25, 0], [0.14, 0.5, 0.14]);
+  const coil = m.node('Coil', 0, [0, 0.78, 0]);
+  m.cylinder(coil, 'dark', [0, 0, 0], 0.1, 0.5, 0);
+  m.cylinder(coil, 'warm', [0, 0, 0], 0.06, 0.54, 0);
+  for (const x of [-0.18, -0.06, 0.06, 0.18]) m.cylinder(coil, 'copper', [x, 0, 0], 0.13, 0.04, 0);
+  m.bevel(coil, 'amber', [0, -0.15, 0], [0.32, 0.08, 0.18], 0.03);
+  m.sign(0, [0, 0.55, -0.071], 0.4, 0.05, 7, 'south', 'screen2');
+  return m;
+}
+
+/**
+ * A checkpoint beacon: flush floor markings in an amber `Waiting` state and a green `Online` one.
+ * Both are constant poses selected by state, so a reloaded page shows the right colour at once.
+ */
+function beacon() {
+  const m = new Model('Checkpoint_RebootBeacon');
+  m.box(0, 'dark', [0, 0.004, 0], [2.6, 0.008, 1.1]);
+  const waiting = m.node('Waiting', 0);
+  const online = m.node('Online', 0);
+  m.nodes[online].scale = [0, 0, 0];
+  for (const [node, light] of [
+    [waiting, 'warm'],
+    [online, 'green'],
+  ]) {
+    for (const x of [-1.25, 1.25]) m.box(node, light, [x, 0.012, 0], [0.05, 0.006, 1.0]);
+    for (const z of [-0.5, 0.5]) m.box(node, light, [0, 0.012, z], [2.45, 0.006, 0.05]);
+    for (let i = -2; i <= 2; i++) m.box(node, light, [i * 0.42, 0.012, 0], [0.22, 0.006, 0.08]);
+  }
+  const hold = (name, a, b) =>
+    m.animation(name, [
+      { node: waiting, path: 'scale', times: [0, 1], values: [a, a] },
+      { node: online, path: 'scale', times: [0, 1], values: [b, b] },
+    ]);
+  hold('Waiting', [1, 1, 1], [0, 0, 0]);
+  hold('Online', [0, 0, 0], [1, 1, 1]);
   return m;
 }
 
@@ -1046,6 +1321,99 @@ function extraction() {
   return m;
 }
 
+/**
+ * The win ending: an isolated animation set, never the gameplay world. Extraction shuttle EX-09
+ * clears the station's docking spine and the vented reactor blooms behind it. `ending-eye` and
+ * `ending-target` drive the cinematic camera; `Departure` lasts ten seconds.
+ */
+function endingScene() {
+  const m = new Model('Sector09_Extraction');
+  const quatZ = (angle) => [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)];
+  const station = m.node('Station');
+  m.cylinder(station, 'armor', [0, 0, 0], 6, 34, 2);
+  m.cylinder(station, 'dark', [0, 0, 17.5], 4.2, 1.5, 2);
+  m.cylinder(station, 'edge', [0, 0, -17.5], 7.5, 2, 2);
+  for (let i = 0; i < 24; i++) {
+    const segment = m.node(`Ring${i}`, station, [0, 0, -4], quatZ((i / 24) * Math.PI * 2));
+    m.box(segment, i % 6 === 0 ? 'armor' : 'armor', [0, 24, 0], [6.4, 3, 5]);
+    m.box(segment, 'dark', [0, 22.4, 0], [6.4, 0.2, 5.2]);
+    m.box(segment, i % 2 === 0 ? 'warm' : 'white', [0, 22.3, 2.4], [2.6, 0.4, 0.2]);
+  }
+  for (let i = 0; i < 4; i++) {
+    const spoke = m.node(`Spoke${i}`, station, [0, 0, -4], quatZ((i / 4) * Math.PI * 2 + 0.26));
+    m.box(spoke, 'dark', [0, 14, 0], [1.6, 17, 1.6]);
+  }
+  for (const z of [-10, -2, 6, 12]) {
+    m.box(station, 'amber', [0, 6.05, z], [2.5, 0.2, 1.2]);
+    m.box(station, 'cyan', [6.05, 0, z], [0.2, 1.4, 1.4]);
+  }
+  const flash = m.node('PurgeFlash', station, [0, 0, -4]);
+  m.nodes[flash].scale = [0, 0, 0];
+  m.bevel(flash, 'cyan', [0, 0, 0], [16, 16, 16], 6);
+  m.bevel(flash, 'white', [0, 0, 0], [9, 9, 9], 3.5);
+  // Nose toward +Z, the direction it departs in; engines glow back toward the station.
+  const shuttle = m.node('Shuttle', 0, [0, 0, 19]);
+  m.bevel(shuttle, 'white', [0, 0, 0], [2.4, 1.3, 5.4], 0.35);
+  m.bevel(shuttle, 'dark', [0, 0.55, 1.5], [1.6, 0.6, 1.8], 0.2);
+  m.box(shuttle, 'cyan', [0, 0.7, 2.35], [1.2, 0.3, 0.1]);
+  m.box(shuttle, 'armor', [0, -0.1, -0.6], [7, 0.22, 1.8]);
+  m.box(shuttle, 'amber', [0, 0.02, -0.6], [7.05, 0.05, 0.4]);
+  for (const x of [-0.75, 0.75]) {
+    m.cylinder(shuttle, 'dark', [x, -0.1, -2.9], 0.45, 1.2, 2);
+    m.cylinder(shuttle, 'warm', [x, -0.1, -3.55], 0.34, 0.12, 2);
+  }
+  m.sign(shuttle, [1.205, 0.1, 0], 1.8, 0.22, 2, 'east', 'screen2');
+  const target = m.node('ending-target', 0, [0, 0, 19]);
+  const eye = m.node('ending-eye', 0, [16, 5, 50]);
+  m.animation('Departure', [
+    {
+      node: shuttle,
+      path: 'translation',
+      times: [0, 1.2, 5, 10],
+      values: [
+        [0, 0, 19],
+        [0, 0.4, 24],
+        [-6, 4, 80],
+        [-16, 9, 175],
+      ],
+    },
+    {
+      node: target,
+      path: 'translation',
+      times: [0, 1.2, 5, 6.8, 10],
+      values: [
+        [0, 0, 19],
+        [0, 0.4, 24],
+        [-6, 4, 80],
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
+    },
+    {
+      node: eye,
+      path: 'translation',
+      times: [0, 5, 10],
+      values: [
+        [16, 5, 50],
+        [6, 8, 118],
+        [-10, 14, 205],
+      ],
+    },
+    {
+      node: flash,
+      path: 'scale',
+      times: [0, 6.5, 7.1, 8.2, 10],
+      values: [
+        [0, 0, 0],
+        [0, 0, 0],
+        [1, 1, 1],
+        [2.6, 2.6, 2.6],
+        [2.1, 2.1, 2.1],
+      ],
+    },
+  ]);
+  return m;
+}
 function wave(phase) {
   const triangle = 1 - 4 * Math.abs(phase - Math.floor(phase) - 0.5);
   return triangle * (1.5 - 0.5 * triangle * triangle);
@@ -1144,6 +1512,69 @@ audio.push(
     return tail * (wave(t * note) * 0.12 + wave(t * note * 2) * 0.025);
   }),
 );
+// Expansion cues. Each is a few fixed oscillators with a click-free envelope, like the rest.
+const tone = (t, start, end, hz, gain) => {
+  if (t < start || t >= end) return 0;
+  const local = t - start;
+  const envelope = Math.min(1, local * 120, (end - t) * 40) * Math.exp(-local * 3);
+  return envelope * (wave(t * hz) * gain + wave(t * hz * 2) * gain * 0.2);
+};
+audio.push(
+  await sound(
+    'alert-ping.wav',
+    0.3,
+    (t) => tone(t, 0, 0.09, 1320, 0.16) + tone(t, 0.14, 0.24, 1568, 0.16),
+  ),
+);
+audio.push(
+  await sound('critical-hit.wav', 0.22, (t, noise) => {
+    const tail = 1 - t / 0.22;
+    const click = Math.max(0, 1 - t / 0.012);
+    return tail * tail * (wave(t * 1760) * 0.17 + wave(t * 2637) * 0.09) + noise * click * 0.2;
+  }),
+);
+audio.push(
+  await sound(
+    'pickup-chime.wav',
+    0.6,
+    (t) =>
+      tone(t, 0, 0.6, 660, 0.1) + tone(t, 0.09, 0.6, 880, 0.1) + tone(t, 0.18, 0.6, 1320, 0.11),
+  ),
+);
+audio.push(
+  await sound('sector-secured.wav', 1.3, (t) =>
+    [523.25, 659.25, 783.99, 1046.5].reduce(
+      (sum, hz, i) => sum + tone(t, i * 0.12, 1.3, hz, 0.075),
+      0,
+    ),
+  ),
+);
+audio.push(
+  await sound('reboot.wav', 1.0, (t, _noise, low) => {
+    const hz = t < 0.45 ? 520 - t * 700 : 205 + (t - 0.45) * 900;
+    const gate = Math.min(1, Math.abs(t - 0.45) * 30);
+    return gate * Math.min(1, (1 - t) * 6) * (wave(t * hz) * 0.16 + low * 0.2);
+  }),
+);
+audio.push(
+  await sound('purge-alarm.wav', 2, (t) => {
+    const hz = Math.floor(t * 2) % 2 === 0 ? 440 : 587.33;
+    return wave(t * hz) * 0.13 + wave(t * hz * 1.5) * 0.04;
+  }),
+);
+audio.push(
+  await sound('mission-complete.wav', 2.6, (t) => {
+    const lead = [
+      [0, 0.28, 523.25],
+      [0.28, 0.56, 659.25],
+      [0.56, 0.84, 783.99],
+      [0.84, 2.6, 1046.5],
+    ].reduce((sum, [start, end, hz]) => sum + tone(t, start, end, hz, 0.11), 0);
+    const chord =
+      t < 0.84 ? 0 : tone(t, 0.84, 2.6, 659.25, 0.05) + tone(t, 0.84, 2.6, 783.99, 0.05);
+    return lead + chord;
+  }),
+);
 
 const assets = [];
 for (const [file, model] of [
@@ -1153,6 +1584,11 @@ for (const [file, model] of [
   ['blast-door.glb', door()],
   ['breach-panel.glb', panel()],
   ['extraction-pad.glb', extraction()],
+  ['data-core.glb', dataCore()],
+  ['med-kit.glb', medKit()],
+  ['overcharge-module.glb', overchargeModule()],
+  ['checkpoint-beacon.glb', beacon()],
+  ['extraction-ending.glb', endingScene()],
 ]) {
   assets.push(await model.save(file));
 }

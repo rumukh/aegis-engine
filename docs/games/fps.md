@@ -1,6 +1,6 @@
 # FPS PoC — "Sector Breach"
 
-> First-person 3D. Reference feel: _Half-Life_.
+> First-person 3D. Reference feel: _Half-Life_ corridors with an arcade score attack.
 > Mode: `fps` (`@aegis/mode-fps`). Runs headless; verified without pixels via the semantic frame.
 
 ## Browser controls
@@ -22,18 +22,37 @@ See [controller setup and lifecycle](../api/gamepad-input.md).
 
 ## Concept and fantasy
 
-A 30-second Black-Mesa-style facility breach. You spawn in a sealed antechamber, **turn and shoot a
-wall panel** to blow the blast door, jog down a service corridor, **hop a toxic-coolant pit**, then
-gun down a lone security grunt guarding the exit before it whittles you down. It is the classic
-Half-Life micro-loop — _look, shoot, move, jump, shoot_ — compressed to its smallest honest form.
-Its whole reason to exist is to make the hard 3D things (look-driven raycasting, capsule-vs-geometry
-movement, gravity in three dimensions, hitscan damage) observable and assertable.
+A Black-Mesa-style incursion into orbital transfer station **Sector 09**, in four sectors that each
+add one idea and raise the stakes:
+
+1. **Security Room** (the original single-room game, unchanged in world space) — shoot the breach
+   panel to blow the blast door, hop the coolant pit, disable the K-09 sentry.
+2. **Cargo Spine** — a wide hall of cargo containers. Four sentries, including a heavy and a
+   fixed-lane sentry. Telegraphs, cover and crown shots start to matter.
+3. **Coolant Gantry** — three coolant gaps (2 m, 2 m, then 3 m) under fire from a long-range sniper.
+   The Vaultline **overcharge** waits at its entrance.
+4. **Reactor Core** — the **Warden**, a heavy tracking sentry with 600 HP and two escorts, around a
+   reactor column you must use as cover. Its fall unshields three coolant relays; venting them
+   starts a **20-second purge**. Reach extraction before it kills you.
+
+Extraction plays a ten-second cinematic: shuttle EX-09 clears the docking spine as the vented
+reactor blooms behind it. The HUD shows the final score and rank.
+
+### Play time
+
+The original game was a single room: its scripted run completed at **t240 (4 s)** and a first-time
+human finished it in well under a minute. The scripted perfect run of the campaign — every crown
+shot, every core — completes at **t1759 (29 s)**. That run knows where everything is; a first-time
+player discovers each sector, takes cover, misses shots (non-crown hits halve the damage), reboots
+after falls and hunts the five cores, and should expect **roughly 5–10 minutes** to a first
+extraction. Ranks, cores and the time bonus give a reason to replay.
 
 ## Core loop
 
-Aim (yaw/pitch) → fire (hitscan ray) → move (WASD as `Forward`/`Strafe` axes) → jump → repeat. Every
-verb produces a world-state change or an event: a fired ray hits or misses, a hit deals damage, a
-jump clears a pit or drops you into it.
+Aim (yaw/pitch) → fire (hitscan ray) → move (`Forward`/`Strafe`) → jump → repeat. Every verb produces
+a world-state change or an event, and every success is _felt_: a crown hit doubles damage and plays
+its own sound, takedowns chain into streaks, each cleared sector opens the next door with a fanfare
+and a score callout, and the HUD counts cores, reboots and score throughout.
 
 ## Coordinate & look convention (binding for authors)
 
@@ -44,421 +63,258 @@ jump clears a pit or drops you into it.
 - `aim <yaw> <pitch>` sets an absolute look target (compiled to `look` deltas); `look <dyaw>
 <dpitch>` is relative.
 
-## Mechanics (design intent — implementers may tune)
+## Mechanics
 
-Tick rate 60Hz, `dt = 1/60`.
+Tick rate 60 Hz, `dt = 1/60`. Everything below is deterministic and RNG-free.
 
 **Player** — `CapsuleBody` + `FpsController` + `LookState` + `FpsCamera` + `Hitscan` + `Health`:
 
-| Tunable                     | Value        | Consequence                                                   |
-| --------------------------- | ------------ | ------------------------------------------------------------- |
-| `FpsController.moveSpeed`   | 6 u/s        | corridor traversal pace                                       |
-| `FpsController.gravity`     | 24 u/s²      | fall accel                                                    |
-| `FpsController.jumpSpeed`   | 8 u/s        | apex ≈ 1.33 u high, ~40 ticks airborne, ~4 u of forward reach |
-| `FpsController.maxPitchDeg` | 89           | look clamp                                                    |
-| `CapsuleBody`               | r 0.4, h 1.8 | collision volume                                              |
-| `Hitscan.range`             | 100 u        | ray length                                                    |
-| `Hitscan.damage`            | 25           | per shot                                                      |
-| `Hitscan.cooldownTicks`     | 12           | ≥12 ticks between shots (0.2 s)                               |
-| `Health.current/max`        | 100          | player HP (`Health` is shared, from `@aegis/content`)         |
+| Tunable                   | Value        | Consequence                                                   |
+| ------------------------- | ------------ | ------------------------------------------------------------- |
+| `FpsController.moveSpeed` | 6 u/s        | traversal pace                                                |
+| `FpsController.gravity`   | 24 u/s²      | fall accel                                                    |
+| `FpsController.jumpSpeed` | 8 u/s        | apex ≈ 1.33 u high, ~40 ticks airborne, ~4 u of forward reach |
+| `CapsuleBody`             | r 0.4, h 1.8 | collision volume                                              |
+| `Hitscan.damage`          | 25 → 35      | per shot; the overcharge raises it                            |
+| `Hitscan.cooldownTicks`   | 12 → 8       | ticks between shots; the overcharge shortens it               |
+| `Health.current/max`      | 100          | player HP (`Health` is shared, from `@aegis/content`)         |
+| `Mission.reboots`         | 2            | emergency suit reboots                                        |
 
-Derived: an 8 u/s jump under 24 u/s² gravity clears a **2–3 u pit** with margin; the coolant pit is
-2 u across.
+**Sentries** (`GruntAi`, `game.grunt.ai`). A sentry _sees_ the player when within `range`, with a
+clear `raycastGrid` line of sight, and either inside its fixed lane (`track: false` — ahead of
+`facing`, within `lane` of its axis; the original K-09 rule) or inside its field of view
+(`track: true` — it then turns to follow). On acquisition it emits `enemy.alerted` and **telegraphs**
+for `windup` ticks (the `Alert` pose and a lock-on ping) before its first shot, then fires every
+`fireInterval` ticks for `damage` → `damage.taken`. A sentry that is shot always knows where from:
+it staggers and engages even if it had not seen you. `GruntAi.mode` (`idle`, `alert`, `firing`,
+`stagger`, `down`, `offline`) is presentation state; the renderer's state clips read it.
 
-**Weapon (hitscan)** — a `WeaponSystem` (mode) casts a ray from the eye along the look direction on a
-`Fire` press (respecting `cooldownRemaining`), emitting `weapon.fired`, then `hitscan.hit{target}` or
-`hitscan.miss`. A hit on an entity with `Health` subtracts `damage`.
+| Sentry             | Sector | HP  | Range | Damage / interval | Windup | Notes                                    |
+| ------------------ | ------ | --- | ----- | ----------------- | ------ | ---------------------------------------- |
+| `grunt` (K-09)     | A      | 50  | 6     | 10 / 90           | 20     | fixed lane, facing −Z                    |
+| `sentry-b1`, `-b2` | B      | 50  | 9     | 10 / 70           | 30     | tracking; acquire together               |
+| `heavy-b3`         | B      | 100 | 12    | 15 / 80           | 36     | tracking, 1.15× scale                    |
+| `sentry-b4`        | B      | 50  | 12    | 10 / 60           | 20     | fixed lane facing −X: flank it           |
+| `sentry-c1`        | C      | 50  | 10    | 10 / 70           | 30     | tracking                                 |
+| `sniper-c2`        | C      | 50  | 16    | 15 / 100          | 45     | tracking, narrow 90° field of view       |
+| `warden`           | D      | 600 | 16    | 12 / 36           | 45     | tracking, 1.5× scale, 180° field of view |
+| `sentry-d1`, `-d2` | D      | 50  | 12    | 10 / 60           | 30     | tracking escorts                         |
 
-**The blast door** — the `=` cell at the corridor mouth (x=0, z=8). It is **not** a `Blocking`-tagged
-entity: `mode-fps` has no `Blocking` tag. It is a legend entry `{ solid: true, door: true }`, so the
-extruded `fps.collision` grid carries a cell with `door: true`. The game's `DoorSystem` listens for
-`hitscan.hit` whose `target` is the `Button` panel and flips `solid` to `false` on every `door` cell,
-then emits `door.opened`. Because `fps.collision` is a world **resource** it is part of the
-serialised, hashed state, so an open door is deterministic simulation state rather than hidden mode
-memory. (See _Level layout_ below for the same mechanism described from the floorplan side.) The
-button is on the **east wall**, so the player must **yaw right ~90°** to hit it — this is the proof
-that look direction actually steers the ray.
+**Critical hits** (`game.enemy.damage`). A player round that strikes a live sentry at or above its
+optic crown (`GruntAi.critY` above its feet: the top 0.3 u of a K-series hit box) deals the base
+damage again — one overcharged crown shot drops any standard sentry. The hit height is recomputed
+from the shot's eye, look direction and hit distance, so pitch matters: aim a few degrees high.
 
-**The grunt** — a game `GruntAiSystem` (deterministic, RNG-free):
+**Doors** (`Door`, `game.door`). Each door covers one or more `=` cells. It opens when its lock is
+satisfied — the breach panel is shot (`lock: "button"`) or its `opensOn` event fires (`lock:
+"event"`) — by flipping its cells non-solid in the hashed `fps.collision` grid, and emits its own
+event (`door.opened`, `airlock.opened`, `cargo.gate.opened`, `gantry.gate.opened`,
+`extraction.opened`), which is what the presentation keys each door's `Open` clip on.
 
-- Stands at the far end of the security room, facing −Z (toward the incoming player), `Health 50`.
-- When the player is within **6 u** and roughly in front (dot-product gate) and has clear
-  line-of-sight (a `raycastGrid` probe — walls block it), it fires every **90 ticks**, dealing 10
-  damage → `damage.taken` on the player. Cadence is a pure function of tick, so damage totals are
-  reproducible.
-- Dies at `Health ≤ 0` → `enemy.killed`. Two player hits (25+25) kill it; the player takes **one**
-  grunt shot (−10 → Health 90) crossing into its close-quarters engagement range.
+**Sectors** (`Sector`, `game.sectors`). A sector is secured the tick its last sentry goes down: it
+emits its own event (`security.cleared`, `cargo.secured`, `gantry.secured`, `warden.destroyed`) —
+which opens the next door — and pays a bonus.
 
-> **Tuning note (reality, not intent):** the design's "within 15 u, every 30 ticks" made the grunt
-> open fire the instant the blast door exposed line-of-sight down the whole corridor, landing ~5
-> shots and dropping Health to ~50 — below the `≥ 70` invariant. Shrinking the engagement to a
-> 6 u close-quarters range on a 90-tick cadence makes it a doorway guard: exactly one shot lands
-> before the two-shot kill (Health 90, a 20-point margin under the invariant).
+**Pickups** (`Pickup`, `game.pickups`), collected by walking within 0.9 u: five **data cores**
+(+250 each, +1000 at extraction for all five), three **med kits** (+40 health; left on the floor
+while health is full) and the **overcharge** (damage 35, cooldown 8, permanently).
 
-**The coolant pit** — a `hazard` `Trigger` volume (from `@aegis/content`) in the floor gap; entering
-it emits `player.died` (the player fell in). Clearing it requires a jump.
+**Checkpoints and suit reboots** (`Checkpoint`, `game.checkpoints`, `game.reboot`). Reaching one of
+the three beacons (Airlock 07, Gantry Access, Reactor Approach) moves the reboot point there. Lethal
+damage — sentry fire or a coolant fall — with a reboot left restores the player at that point, at
+full health and facing north, emitting `player.downed`; hazards re-arm, and sentries lose their
+lock. With no reboot left it is a real death (`player.died`).
 
-**Exit** — a `Trigger` volume behind the grunt: the player enters it → `level.completed`.
+**Reactor and purge** (`Relay`, `game.relays`, `game.purge`). The three relays deflect shots
+(`relay.shielded`) until sector D is secured, then vent (`relay.vented`). The third starts the purge
+(`reactor.purged`): 1200 ticks to reach the extraction pad. When it runs out the purge kills, and no
+reboot survives it.
 
-> **Engine scope (per PM ruling — confirmed):** 3D level geometry is authored as a **top-down
-> tilemap floorplan** (ADR-0003) that `mode-fps` extrudes — `#` cells become full-height solid
-> walls, `.` is floor. Hand-placed 3D "brush" entities were rejected (they violate charter
-> principle 1 — an agent must author an FPS level by typing ASCII). Per-tile **floor and ceiling
-> heights** ride on each legend entry's `data` (`{ floor, ceil, door, hazard }`) rather than a
-> separate parallel grid — one glyph carries both its footprint and its verticality, so the coolant
-> pit is simply a `T` glyph with `floor: -3`. `mode-fps` therefore (a) builds capsule collision
-> from the extruded, per-tile-height floorplan and (b) resolves `Hitscan` rays against both that
-> geometry and entities (`Button`, grunt). Shared `Health` and the `Trigger`/volume component live
-> in `@aegis/content`.
->
-> **Implementation deviation (reality):** the heights are encoded on the legend's `data` object
-> (above), not as a second numeric layer keyed to the grid — a `T` tile is `{ floor: -3, ceil: 4,
-hazard: true }`, a `#` is `{ solid: true, floor: 0, ceil: 4 }`. Ceilings are **4 u**, not 3: the
-> jump apex lifts the capsule's feet to ~1.33 u and the capsule is 1.8 u tall (head at ~3.13 u), so
-> a 3 u ceiling would clip the player's head mid-jump.
+**Score and rank** (`Mission`). Takedowns score the sentry's points (100; heavy 200, sniper 150,
+Warden 1500), +50% for a crown killing blow, plus 50 per takedown chained within 240 ticks of the
+previous one (DOUBLE, TRIPLE, RAMPAGE). Sectors pay 300–1000, relays 200, cores 250. Extraction adds
+a time bonus (`(10800 − tick) / 2`, i.e. par three minutes), a vitality bonus (health × 10 + 750 per
+unspent reboot), an accuracy bonus (20 per percent of shots that struck something shootable) and
+the archive bonus, and ranks the total: **S ≥ 14000, A ≥ 10500, B ≥ 7500, C** below.
+
+**HUD** (`game.mission.hud`). The simulation writes the objective, a contextual prompt, the status
+line (`SCORE · CORES · REBOOTS · OVERCHARGED · STREAK`) and timed callouts (`PRECISION TAKEDOWN
++150`, `CARGO SPINE SECURED +500`, `SUIT REBOOT - 1 LEFT`, …) into `Mission`; the presentation's
+`hud.bindings` only display them. Seven objective steps track the milestones.
+
+> **Engine scope:** 3D level geometry is authored as a **top-down tilemap floorplan** (ADR-0003)
+> that `mode-fps` extrudes. Per-tile floor and ceiling heights ride on each legend entry's `data`
+> (`{ floor, ceil, door, hazard }`): the coolant is a `T` glyph with `floor: -3`; cargo containers
+> are `C`, solid with `ceil: 2.4` — taller than the 1.6 u eye line, so they block rays and are real
+> cover. Ceilings are 4 u: the jump apex puts the capsule's head at ~3.13 u.
 
 ## Level layout
 
-Two rooms and a corridor. Authored as an extruded floorplan tilemap
-(`levels/sector-breach.tilemap.json`), 11×21, `tileSize: 1`, viewed **top-down** (+Z up the page,
-+X to the right). Player, button, grunt and exit trigger are scene entities placed in world space.
-
-Legend:
+Authored in `levels/sector-breach.tilemap.json` (mirrored into the scene's `fps.floorplan`), 21×91,
+`tileSize: 1`, origin `x = -10`. Viewed top-down, north (+Z) up the page:
 
 ```
-#  wall (extruded, solid + ray-blocking)   .  floor
-P  player spawn (entity, faces +Z)         B  button panel (entity, east wall of Room A)
-=  blast door (Blocking wall, opens on B)  T  toxic pit (floor height < 0: fall = death)
-G  grunt (entity, Health 50, faces -Z)     E  exit (Trigger volume)
+z 90 #####################
+     ########.....########   Extraction bay: E = extraction pad (goal Trigger)
+     ########..E..########
+     ########.....########
+  85 ##########=##########   extraction gate (opens on reactor.purged)
+     ##.................##
+     ##...C.........C...##   Reactor Core (sector D): Warden + two escorts,
+     ##.......RRR.......##   R = reactor column (cover), three relays on
+  75 ##.......RRR.......##       the east, west and north walls
+     ##.......RRR.......##
+     ##...CC.......CC...##
+  67 ##.................##
+     #########...#########   Reactor Approach (checkpoint, med kit)
+  63 ##########=##########   gantry gate (opens on gantry.secured)
+     #######.......#######   Coolant Gantry (sector C): c1 + sniper on the
+     #######TTTTTTT#######       far landing; gap 3 is 3 u wide
+     #######TTTTTTT#######
+     #######TTTTTTT#######
+     #######...C...#######
+     #######TTTTTTT#######
+     #######TTTTTTT#######
+     #######.......#######
+     #######TTTTTTT#######
+     #######TTTTTTT#######
+  45 #######.......#######
+     #########...#########   Gantry Access (checkpoint, overcharge)
+  41 ##########=##########   cargo gate (opens on cargo.secured)
+     ##......C...C......##   Cargo Spine (sector B): b1, b2, heavy-b3,
+     ##....C.......C....##       lane sentry b4 (east wall, facing west)
+     ##.......CCC.......##   C = cargo container cover
+     ##..CC.........CC..##
+  25 #..................##   west alcove (data core)
+     #########...#########   Airlock 07 vestibule (checkpoint)
+  20 ##########=##########   Airlock 07 (opens on security.cleared)
+     ######....G....######   Security Room (sector A): K-09
+     #########TTT#########   coolant pit
+   8 ##########=##########   blast door (opens when B is shot)
+     ######....P...B######   Arrival Bay: spawn P, breach panel B
+   0 #####################
 ```
 
-Top-down floorplan (row 0 = z 20 = far/north; bottom row = z 0 = spawn/south):
-
-```
-   z                      x:  -5        0        +5
-   20 |  # # # # # # # # # # #
-      |  # . . . . E . . . . #
-      |  # . . . . . . . . . #
-      |  # . . . . G . . . . #      Room C — security room + exit
-   16 |  # . . . . . . . . . #
-      |  # # # # . . . # # # #
-   14 |  # # # # . . . # # # #
-      |  # # # # T T T # # # #          corridor B (coolant pit T spans z 12–13)
-      |  # # # # T T T # # # #
-      |  # # # # . . . # # # #
-   10 |  # # # # . . . # # # #
-      |  # # # # . . . # # # #
-    8 |  # # # # # = # # # # #      blast door '=' fully gates the corridor mouth
-      |  # # # # # . # # # # #          1-wide neck (z 6–7) below the door
-      |  # # # # # . # # # # #
-      |  # . . . . . . . . . #
-      |  # . . . . . . . . . #
-      |  # . . . . . . . . . #
-    2 |  # . . . . P . . . B #      Room A — antechamber; player faces +Z, button 'B' east wall
-      |  # . . . . . . . . . #
-    0 |  # # # # # # # # # # #
-```
-
-The floorplan above is the tilemap's `collision` layer; per-tile heights live on each legend
-entry's `data` (`{ floor, ceil, door, hazard }`): every `.`/wall tile has floor 0 / ceiling 4, the
-`=` door is a solid `{ door: true }` wall until the button is hit, and the six `T` tiles carry
-`{ floor: -3, hazard: true }` — a pit the player falls into if unjumped. A `hazard` `Trigger`
-volume sits in the pit and a goal `Trigger` sits on `E`.
-
-The breach reads as four beats, each proving one hard thing:
-
-1. **Room A — shoot the panel.** Player must yaw ~+90° to face the east-wall `B`, fire a hitscan
-   ray, and hit it → `door.opened`. Proves **look direction steers the raycast** and hitscan
-   resolves against a specific entity.
-2. **Corridor B — jump the pit.** Walk north into the 3-wide corridor; a 2-u toxic gap `T` must be
-   cleared with a jump. Proves **3D gravity + jump arc + capsule-vs-floor collision**, and pit-fall
-   death.
-3. **Room C — the firefight.** The grunt fires on a deterministic cadence; the player must land two
-   hitscan shots (25+25 ≥ 50) to kill it, taking bounded, reproducible damage in return. Proves
-   **hitscan damage, `Health`, deterministic enemy AI**, and `damage.taken`.
-4. **The exit.** Reaching the trigger behind the grunt → `level.completed`. Proves goal detection in
-   3D.
+(Condensed: repeated rows are elided; the tilemap is authoritative.) The Arrival Bay, corridor, pit
+and Security Room occupy exactly the world coordinates of the original 11×21 level, so the
+occlusion proof, the pit fall at t146 and the wall-slide probe are unchanged.
 
 ## Win and lose conditions
 
-- **Win:** exactly one `level.completed` event AND no `player.died` event.
-- **Lose:** any `player.died` event (grunt drained `Health` to 0, or fell in the coolant pit), or
-  the run ends without `level.completed`.
+- **Win:** exactly one `level.completed` (the extraction pad, reachable only after the purge opens
+  its gate) for a living player.
+- **Lose:** `player.died` — lethal damage with no reboot left, or the purge running out.
 
-**The pit lose path is shipped as a playthrough.** `sector breach (lose): walk into the coolant pit
-without jumping` opens the blast door, jogs north, never jumps, and stops driving Forward at the pit
-(as a fallen player's input would). It asserts `player.died` ×1 with `cause: 'coolant'` at t146, a
-final `position.y === -3` (resting on the pit floor), and no `level.completed`.
+## The playthroughs
 
-Without it the winning run's `eventNotEmitted('player.died')` is vacuous — it passes even with the
-hazard system deleted, because nothing in the suite ever emits a death.
+| Game test                                                                            | What it proves                                                                                                         |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `sector breach: four sectors, the Warden, the relays and extraction under the purge` | the whole campaign: every door, sector, relay and pickup beat, crowns, the double takedown, the shielded relay, rank S |
+| `sector breach (lose): fall into the coolant three times without jumping`            | the pit is lethal at t146; two reboots restore the player at the spawn with full health; the re-armed pit then kills   |
+| `sector breach (probe): a gantry fall reboots the suit at the gantry checkpoint`     | reboots use the last checkpoint, not the spawn — a live invariant checks the restore on the exact tick of each reboot  |
+| `sector breach (lose): the purge kills a player who does not extract`                | the purge kills exactly 1200 ticks after the last relay, with both reboots unspent                                     |
+| `sector breach (probe): the capsule is stopped by walls and slides along them`       | capsule-vs-wall collision, axis-separated sliding and the capsule radius, each by name                                 |
 
-**A third playthrough exists purely as a collision probe.** `sector breach (probe): the capsule is
-stopped by walls and slides along them` faces 45° and holds Forward into the antechamber's north-east
-corner. The winning run walks straight up the middle of a 3-wide corridor and never touches a wall,
-so capsule-vs-wall collision, axis-separated sliding and the capsule radius could previously only
-surface as golden-hash drift. The probe pins all three **by name**:
-
-| Assertion                                                            | Fails when                                         |
-| -------------------------------------------------------------------- | -------------------------------------------------- |
-| stopped by the north wall, one radius short of its face at z=5.5     | wall collision is gone, or the radius is ignored   |
-| stopped by the east wall, one radius short of its face at x=4.5      | same, on the other axis                            |
-| slid east along the north wall instead of sticking on first contact  | resolution stops both axes on any contact          |
-| `player capsule never overlapped a solid wall cell` (whole-timeline) | the capsule clips into or tunnels through geometry |
-
-The last one also runs as an invariant on the **winning** playthrough. It re-derives the overlap test
-from the extruded grid's `solid` flags rather than calling the mode's `circleHitsSolid` — a test that
-asks the collision solver whether the collision solver was right proves nothing — and reads the grid
-from each tick's world snapshot, so the blast door counts as solid before it opens and passable
-after.
+The long runs check their whole-timeline invariants **live** (`RunOptions.invariants`) rather than
+through `assertInvariant`, which would need `captureHistory` — a snapshot of the 21×91 grid on every
+one of 1,900 ticks. The wall-penetration check re-derives overlap from the grid's `solid` flags
+(only the cells around the capsule) instead of asking the mode's solver whether it was right.
 
 ## Events emitted
 
-| Event             | Payload                         | Emitted by | When                                            |
-| ----------------- | ------------------------------- | ---------- | ----------------------------------------------- |
-| `weapon.fired`    | `{ tick }`                      | mode       | a `Fire` press launches a ray (past cooldown)   |
-| `hitscan.hit`     | `{ target, distance, tick }`    | mode       | a ray hits an entity or wall                    |
-| `hitscan.miss`    | `{ tick }`                      | mode       | a ray hits nothing in range                     |
-| `door.opened`     | `{ name }`                      | game       | the button is hit and the blast door is removed |
-| `enemy.damaged`   | `{ name, amount, remaining }`   | game       | the grunt takes a hit                           |
-| `enemy.killed`    | `{ name, tick }`                | game       | the grunt's `Health` reaches 0                  |
-| `damage.taken`    | `{ amount, source, remaining }` | game       | the grunt hits the player                       |
-| `player.died`     | `{ cause, tick }`               | game       | player `Health` ≤ 0 or fell in the pit, once    |
-| `level.completed` | `{ tick }`                      | game       | player reaches the exit trigger, once           |
+| Event                        | Payload                                               | When                                                   |
+| ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------ |
+| `weapon.fired`               | `{ tick }`                                            | mode: a `Fire` press launches a ray (past cooldown)    |
+| `hitscan.hit` / `.miss`      | `{ target, distance, tick }` / `{ tick }`             | mode: a ray hits an entity or wall / nothing           |
+| `door.opened` etc.           | `{ name }`                                            | a door opens (one event type per door)                 |
+| `security.cleared` etc.      | `{ sector, label, bonus, tick }`                      | a sector's last sentry goes down (one type per sector) |
+| `enemy.alerted`              | `{ name }`                                            | a sentry acquires the player and starts its telegraph  |
+| `enemy.damaged`              | `{ name, amount, remaining, critical }`               | a player round strikes a sentry                        |
+| `enemy.killed`               | `{ name, tick }`                                      | a sentry's `Health` reaches 0                          |
+| `damage.taken`               | `{ amount, source, remaining }`                       | a sentry hits the player                               |
+| `score.awarded`              | `{ reason, amount, total }`                           | points are awarded                                     |
+| `pickup.collected`           | `{ name, kind, amount }`                              | a core, med kit or the overcharge is taken             |
+| `checkpoint.reached`         | `{ name, label }`                                     | a checkpoint beacon is reached                         |
+| `player.downed`              | `{ cause, reboots, tick }`                            | lethal damage absorbed by a suit reboot                |
+| `player.died`                | `{ cause, tick }`                                     | a real death (`coolant`, `killed` or `purge`), once    |
+| `relay.shielded` / `.vented` | `{ name }` / `{ name, vented, total }`                | a relay deflects a shot / vents                        |
+| `reactor.purged`             | `{ tick, seconds }`                                   | the third relay vents; the purge countdown starts      |
+| `level.completed`            | `{ tick }`                                            | the player reaches the extraction pad, once            |
+| `mission.debrief`            | `{ score, rank, seconds, accuracy, cores, …bonuses }` | with `level.completed`: the final score and rank       |
 
 ## The scripted playthrough
 
-`play/sector-breach.input` (ADR-0004 DSL). Uses `aim` (absolute look), `Fire`, the `Forward` axis
-and `Jump`. The frames below are the **tuned, real** script (the test reads this exact file, so the
-script and the assertions can never drift apart). The run resolves `level.completed` at ~tick 240;
-the test runs **600 ticks** to leave a wide post-completion tail for the whole-timeline invariants.
+`play/sector-breach.input` (ADR-0004 DSL) narrates every beat in its comments; the game test inlines
+the same commands (a drift test pins the two). It completes at **t1759**; the test runs **1,900
+ticks**. Its beats:
 
-```text
-# Sector Breach — scripted playthrough (deterministic, tick-addressed).
+0. **Occlusion proof** (t4): fired at the sealed blast door, the ray stops at the wall 5.5 u away
+   instead of reaching K-09 behind it.
+1. **Breach panel** (t20): yaw 90° and shoot it — look steers the ray.
+2. **First data core**, then the **pitch proof** (t164): pitched 40° down, a shot that would hit K-09
+   level passes under it.
+3. **The jump** (t188) over the coolant, and a **crown shot** (t240) that one-shots K-09.
+4. **Cargo Spine** (t366–t378): both flank sentries acquire together; two crown shots inside their
+   30-tick telegraph — a double takedown. Then two cores, the heavy (two crowns inside its
+   telegraph) and the lane sentry, shot from outside its lane.
+5. **Gantry** (t782–t1086): checkpoint, overcharge, the sniper dropped from the near lip, three
+   jumps, a core and a med kit.
+6. **Reactor** (t1147–t1392): a relay shot deflected by its shield; nine overcharged crown shots on
+   the Warden from the column's east side; both escorts; three relays vented. The purge starts.
+7. **Extraction** (t1394–t1759): the last core under the purge, then the pad. Rank S.
 
-# 0. Wall-occlusion proof. We spawn facing +Z with the grunt dead ahead at z=17 and nothing but
-#    the sealed blast door between us. The ray must stop at that door (hitscan.hit target "wall",
-#    distance 5.5), never reach the grunt.
-press Fire @4
+Notes:
 
-# 1. Face the east wall panel and shoot it to open the blast door.
-aim 90 0 @8
-press Fire @20
-
-# 2. Face north (into the facility) and advance out of the start room.
-aim 0 0 @32
-axis Forward 1 40..124
-
-# 2b. Vertical-aim proof: nose down 40 degrees and fire straight up the corridor. Level, this shot
-#     would hit the grunt; pitched down it passes under its hitbox and misses.
-aim 0 -40 @96
-press Fire @100
-aim 0 0 @108
-
-# 3. Leap the coolant pit — take off just before its south lip.
-press Jump @124
-axis Forward 1 124..170
-
-# 4. Hold at the mouth of the north room and put two rounds into the grunt.
-press Fire @176
-press Fire @192
-
-# 5. Advance to the extraction door.
-axis Forward 1 210..320
-```
-
-Notes for the implementer:
-
-- The `aim 90 0` / `aim 0 0` pair is the look-drives-the-ray proof; if yaw fails to steer the
-  hitscan, the button shot misses, the door never opens, and the run cannot progress — a loud
-  failure.
-- **Beats 0 and 2b exist to make `raycastGrid` load-bearing.** Before they were added, the entire
-  DDA could `return undefined` unconditionally and Sector Breach still passed: the winning run never
-  once fired through geometry, and the grunt's LOS probe never had a wall to find. The opening shot
-  does fire through geometry, so a dead DDA sends it 14.5 u into the grunt instead of stopping 5.5 u
-  away at the door — which shows up as a third `enemy.damaged` and a failed target assertion. The
-  2b shot closes the matching gap for **pitch**, which the script otherwise pinned at 0 for all 600
-  ticks: level, that ray hits the grunt; at −40° it passes beneath its hitbox.
-- Both extra shots respect the 12-tick weapon cooldown and neither perturbs movement (pitch does not
-  steer the capsule), so the pit jump and the firefight are untouched. **The final state hash is
-  unchanged** by them — which is exactly why the trajectory digest below exists.
-- Keep the _semantics_ (prove the wall stops a ray, turn→shoot button, prove pitch steers a ray,
-  jump the pit, two shots on the grunt) even if tuned tick numbers drift; the assertions below check
-  those, not the exact frames.
+- The opening shot and the pitch-down shot make `raycastGrid` and pitch load-bearing: a dead DDA
+  sends the first shot into K-09 (an extra `enemy.damaged`), and pitch that does not steer the ray
+  makes the t164 shot hit it.
+- The sentries' own line-of-sight probe is now pinned too: on entering the reactor room the Warden
+  is within range and field of view but behind the reactor column. Without the probe it opens fire
+  through the column, and the run fails by name (the health-floor invariant at t1242, and the pinned
+  `damage.taken ×3` and final `Health === 78`).
+- In the browser the look is whole mouse pixels (0.14° each), so the DOM replay of this script is a
+  few hundredths of a degree off the script's aims. It still plays the full route to rank S, one
+  tick later (t1760); `test/breach-showcase.browser.test.ts` checks the browser against a headless
+  run of exactly those frames rather than against the script's golden.
 
 ## The gameplay assertions
 
-```ts
-import { defineGameTest, expectSim } from '@aegis/harness';
-import { sectorBreachPlugin } from '@aegis/game-fps';
-import { Health } from '@aegis/content';
-import { Transform } from '@aegis/core';
+`src/sector-breach.gametest.ts` is the specification. Highlights of the winning run:
 
-export default defineGameTest({
-  name: 'sector breach: shoot the door, jump the pit, kill the grunt, reach the exit',
-  scene: 'games/fps/levels/sector-breach.scene.json',
-  options: { plugin: sectorBreachPlugin, captureHistory: true },
-  ticks: 600,
-  seed: 'poc-fps',
-  input: `
-    press Fire @4
-    aim 90 0 @8
-    press Fire @20
-    aim 0 0 @32
-    axis Forward 1 40..124
-    aim 0 -40 @96
-    press Fire @100
-    aim 0 0 @108
-    press Jump @124
-    axis Forward 1 124..170
-    press Fire @176
-    press Fire @192
-    axis Forward 1 210..320
-  `,
-  expect(result) {
-    expectSim(result)
-      .eventEmitted('door.opened', 1) // the button shot actually opened the door
-      .eventEmitted('enemy.killed', 1) // the grunt actually died
-      .eventEmitted('level.completed', 1) // reached the exit, once
-      .eventEmitted('damage.taken', 1) // the grunt landed exactly one shot (not zero, not many)
-      .eventNotEmitted('player.died') // survived (pit + firefight; and see the lose playthrough)
-      .entityExists({ has: ['Player'] })
-      // Five shots leave the barrel; exactly two reach the grunt. The other three are the button
-      // and the two occlusion proofs — so a ray that stops being blocked by geometry shows up here
-      // as a third `enemy.damaged`.
-      .eventEmitted('weapon.fired', 5)
-      .eventEmitted('enemy.damaged', 2)
-      .holds('the opening shot stopped at the sealed blast door', (r) => …) // target 'wall', d≈5.5
-      .holds('the 40°-down shot at t100 passed under the grunt rather than through it', (r) => …)
-      .holds(
-        'player ended in the security room, past the grunt',
-        (r) =>
-          r
-            .query({ has: ['Player', 'Transform'] })
-            .one()
-            .get(Transform).position.z >= 17,
-      )
-      .holds(
-        'player took exactly one grunt hit — final Health is 90',
-        (r) =>
-          r
-            .query({ has: ['Player', 'Health'] })
-            .one()
-            .get(Health).current === 90, // exact: 0 hits leaves 100, 2 leaves 80 — both fail
-      )
-      .holds(
-        'the per-tick hash timeline matches the golden trajectory',
-        (r) => trajectoryDigest(r.tickHashes) === '1ce5508ff97c0b75',
-      )
-      .hashEquals('f86540b793f071a3'); // literal golden master, not result.hash (self-referential)
-
-    // Whole-timeline invariant #1 — 3D collision/jump: never fell through the world.
-    result.assertInvariant(
-      'player feet never dropped into the void',
-      (w) =>
-        w
-          .query({ has: ['Player', 'Transform'] })
-          .one()
-          .get(Transform).position.y > -1,
-    );
-
-    // Whole-timeline invariant #2 — a safety property: health never dips below the floor on *any*
-    // tick. Kept as a bound because it guards the whole timeline; the exact damage exchange is
-    // pinned by the `damage.taken ×1` + `Health === 90` assertions above.
-    result.assertInvariant(
-      'player health stayed above the safe floor',
-      (w) =>
-        w
-          .query({ has: ['Player', 'Health'] })
-          .one()
-          .get(Health).current >= 70,
-    );
-  },
-});
-```
-
-> **Two deviations from the block as originally drafted (both real, both required):**
->
-> 1. **The plugin is `sectorBreachPlugin` from `@aegis/game-fps`, not `fpsPlugin` from
->    `@aegis/mode-fps`.** The harness builds a run's schedule solely from `plugin.systems()`, so the
->    game's own systems (grunt AI, door, damage→event mapping, hazard/goal triggers) must ride in
->    the plugin. `sectorBreachPlugin` composes `fpsPlugin`'s systems + `@aegis/content`'s
->    `healthSystem` + the game systems, and merges the FPS and game component sets. A bare
->    `fpsPlugin` would run the physics but none of the game rules.
-> 2. **The frames match the tuned `play/sector-breach.input`.** The shipped test reads that file
->    verbatim (`readFileSync`) rather than inlining the script, so the playthrough has a single
->    source of truth. The block above mirrors it for readability.
-
-The assertions pin the design intent; the two deviations are in _how the run is wired_, not
-_what is asserted_ — plus the damage exchange is now pinned **exactly** (see below).
-
-Invariant #1 fails at the exact tick a botched pit-jump or capsule-collision bug drops the player
-below the floor. The **`damage.taken ×1` + `Health === 90`** pair pins the firefight exchange
-per CHARTER §4.3 ("defeated the enemy, took the correct damage"): if the grunt's targeting, LOS
-probe, cooldown, or damage application regresses such that it fires **zero** times the player ends
-at Health 100 (both assertions fail); if it fires for the wrong amount or more than once the health
-equality fails; if it sprays, the count fails too. Invariant #2 (`Health >= 70` on every tick) is
-kept as a whole-timeline **safety** property — necessary but, on its own, _not sufficient_ (zero
-damage also satisfies it), which is exactly why the exact pins above were added.
+- every door, sector, relay and objective event exactly once, three checkpoints, seven pickups;
+- `enemy.killed ×10`, `enemy.alerted ×8` (the lane sentry and the near gantry sentry never see the
+  player), `damage.taken ×3`, `weapon.fired ×26`, `enemy.damaged ×19`, every one a crown hit;
+- the occlusion and pitch proofs, the double takedown inside the shared telegraph, the shielded
+  relay before the Warden fell, the overcharged weapon stats, extraction inside the purge window;
+- exact final `Health === 78` (100 − 10 + 10 − 12 − 10), the debrief (rank S, 5 cores, no downs,
+  92% accuracy), a literal `GOLDEN_HASH` and the whole per-tick `GOLDEN_TRAJECTORY` digest;
+- live invariants: no wall overlap, feet never in the coolant, health never below 70.
 
 ### Why a trajectory digest and not just `hashEquals`
 
-`f86540b793f071a3` is a hash of the **final** world, and this run ends at rest: the player parked in
-the exit trigger, the grunt dead, the weapon cooled down. Runs whose trajectories differ can
-therefore converge on a byte-identical final state — measured here, adding the two occlusion shots
-above changes four ticks' worth of weapon-cooldown and look state and leaves the final hash
-untouched. `trajectoryDigest` is `hashString(tickHashes.join('|'))` — core's frozen FNV-1a over the
-per-tick hashes the harness already records — so any changed trajectory goes red. (`tickHashes` were
-previously compared only run-to-run, which proves determinism but adds no regression detection.)
+The run ends at rest — player parked on the pad, sentries down, weapon cooled — so runs whose
+trajectories differ can converge on a byte-identical final state. `trajectoryDigest` is
+`hashString(tickHashes.join('|'))` over the per-tick hashes the harness records, so any changed
+trajectory goes red. On the original level, adding the two occlusion shots changed four ticks of
+cooldown and look state and left the final hash untouched.
 
 ## What this game proves about the engine
 
-| Game element                    | Engine capability exercised                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Turn to the east-wall button    | Yaw `LookState` **steering the hitscan ray direction**                                                       |
-| The 40°-down shot at t100       | Pitch **steering the ray vertically** (the script otherwise never leaves pitch 0)                            |
-| Shooting the button             | `Hitscan` raycast resolving against a specific entity + cooldown                                             |
-| Shooting _at_ the sealed door   | `raycastGrid` DDA wall occlusion — the ray stops at geometry instead of hitting what is behind it            |
-| Blast door opens on hit         | Event-driven world mutation (`door` cells' `solid` flipped in the hashed grid) from a ray hit                |
-| Walking the corridor            | Capsule movement over extruded floorplan geometry                                                            |
-| Running into the corner (probe) | **Capsule-vs-wall collision, axis-separated wall sliding, and the capsule radius** — each by name            |
-| Jumping the coolant pit         | **3D gravity + jump arc + capsule-vs-floor** over a per-tile floor height; `hazard` `Trigger` pit-fall death |
-| The grunt firefight             | `Health` damage from hitscan; two-shot kill math                                                             |
-| Grunt shooting back             | Deterministic, RNG-free enemy AI cadence → `damage.taken`                                                    |
-| Reaching the exit               | Goal `Trigger` volume detection in 3D + one-shot latch (`level.completed` once)                              |
-| Falling in the pit (lose run)   | `hazard` `Trigger` pit-fall death — `player.died{cause:'coolant'}`, proven by a failing playthrough          |
-| Semantic frame of the room      | `ViewProvider` perspective projection (agent "sees" without a GPU)                                           |
-| `hashEquals` + repeated run     | Byte-identical determinism across `sin/cos` look math (ADR-0001)                                             |
-| Trajectory digest               | The whole per-tick timeline, not just the resting state it converges on                                      |
-| Health/`position.y` invariants  | Whole-timeline safety properties, not just final state                                                       |
+| Game element                       | Engine capability exercised                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Turn to the breach panel           | Yaw `LookState` steering the hitscan ray                                                       |
+| Pitch-down shot, crown shots       | Pitch steering the ray vertically; hit height recovered from eye, direction and distance       |
+| Shooting at the sealed door        | `raycastGrid` DDA wall occlusion                                                               |
+| Five gated doors                   | Event-driven mutation of the hashed collision grid, per door footprint                         |
+| Cargo containers, reactor column   | Height-aware ray occlusion (cover) and sentry line-of-sight                                    |
+| Running into the corner (probe)    | Capsule-vs-wall collision, axis-separated sliding, the capsule radius                          |
+| Four coolant gaps                  | 3D gravity + jump arc + capsule-vs-floor over per-tile floor heights; re-arming hazard volumes |
+| Sentries, telegraphs, tracking     | Deterministic, RNG-free AI with state-driven presentation (`GruntAi.mode` → state clips)       |
+| Reboots, checkpoints, purge        | Lethal damage intercepted before content's death resolution; timed lethal state                |
+| HUD objective, status, callouts    | Simulation-authored presentation state bound by `hud.bindings`                                 |
+| `hashEquals` + trajectory + repeat | Byte-identical determinism across `sin/cos` look math (ADR-0001)                               |
 
-Each row is backed by a mutation that turns it red **through a named gameplay assertion**, not
-through hash drift. The ones that were not load-bearing before the mode-capability audit are:
-`raycastGrid` wall occlusion (the whole DDA could `return undefined`), pitch (the script never left
-0), the coolant-pit death, capsule-vs-wall collision, axis-separated sliding, and the capsule radius.
-
-> **Known gap (reported to the PM, not fixed here):** the grunt's own `raycastGrid` line-of-sight
-> probe in `gruntAiSystem` is still not independently pinned. Its two lines can be deleted with the
-> suite green, because the corridor is straight and open for the whole final 6 u of the approach, so
-> the probe never has a wall to find. Closing it needs level geometry (a pillar the player has to
-> strafe around), which changes the tilemap, the scene, the floorplan diagram and the golden hashes.
-> The `raycastGrid` _function_ is load-bearing via the shot at t4; only that one call site is not.
->
-> **Second known gap — a dead player kept participating; the two game-owned causes are now fixed.**
-> `fps.intake` has no `none: [Dead]` guard (the same mode-owned defect as `platformer.intake`, and
-> reported alongside it), so the mode still steers the corpse: it climbs out of the pit — the
-> capsule snaps up to the next cell's floor — and walks to the exit. The game-owned causes are
-> fixed here:
->
-> - `hazardSystem` used to emit `player.died` **without zeroing `Health`**, so `Dead` never latched
->   for a pit death at all, and even a mode-level intake guard would not have caught this one. It
->   now zeroes `Health` and latches a `LethalHit{cause}`, letting `@aegis/content`'s `healthSystem`
->   produce `entity.died` + `Dead` and `deathMappingSystem` re-spell it with the cause — mirroring
->   `games/platformer`'s proven design.
-> - `goalSystem` now queries `none: [Dead]`.
->
-> Before both, the lose run emitted `player.died` at t146 **and** `level.completed` at t200 — the
-> documented win and lose conditions true in one run. The playthrough now drives Forward all the way
-> into the exit trigger on purpose, and asserts the death, the pit entry, `Dead` latched on exactly
-> one player, and that the win never fires. Neither change touches the winning run (the player never
-> dies there), so the fps golden hash and trajectory digest are **unchanged**.
+> **Known gap (mode-owned, reported):** `fps.intake` has no `none: [Dead]` guard, so the mode still
+> steers a dead player's capsule. The game-owned consequences are closed: hazards latch a real death
+> (`LethalHit` → `Dead`), and the goal ignores a dead player, so a corpse driven onto the pad does
+> not win.

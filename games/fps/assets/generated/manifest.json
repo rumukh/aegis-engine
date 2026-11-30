@@ -2,21 +2,21 @@
   "format": "aegis-original-assets/1",
   "generator": "games/fps/assets/generate.mjs",
   "license": "MIT",
-  "sceneSha256": "2a8d23a03b9d880acdf2515c77a80aef421a13c42c95d5748d422c910634e89f",
+  "sceneSha256": "b0738b62cd2b7b92f7b3b17810e7c11c134bc7910aa51fd8e175ff4fc31e1eaf",
   "coordinates": "Y up; metres; facility uses the unchanged FPS collision grid; weapon points camera-local -Z.",
   "assets": [
     {
       "file": "orbital-facility.glb",
-      "bytes": 2370972,
-      "triangles": 13356,
-      "primitives": 34,
-      "nodes": 5,
+      "bytes": 2656416,
+      "triangles": 16050,
+      "primitives": 72,
+      "nodes": 9,
       "animations": [],
-      "sha256": "3b8338968e40961e75c69f3d049f3d07be369f959a516b6845d5e2bf7bb6d854"
+      "sha256": "012f85f11232e5a32a2eb6c034b985729c610f325fb241d3c3dcd5349c28aa70"
     },
     {
       "file": "kestrel-security.glb",
-      "bytes": 187968,
+      "bytes": 189272,
       "triangles": 1650,
       "primitives": 33,
       "nodes": 10,
@@ -34,15 +34,23 @@
           "channels": 3
         },
         {
+          "name": "Alert",
+          "channels": 2
+        },
+        {
+          "name": "Stagger",
+          "channels": 1
+        },
+        {
           "name": "Offline",
           "channels": 3
         }
       ],
-      "sha256": "a31a6029356d406d347788236527407bb58af22bf486b93d9694c1821145957e"
+      "sha256": "00d4e818ec400069a8d7e22050e109a9505ddba1dddd626c30186fd537c089b1"
     },
     {
       "file": "vaultline-rifle.glb",
-      "bytes": 83412,
+      "bytes": 83420,
       "triangles": 690,
       "primitives": 16,
       "nodes": 6,
@@ -52,11 +60,11 @@
           "channels": 2
         }
       ],
-      "sha256": "7c81673a6c7b1a957a056fd32ade7a9461b7aa1b19279384ea1782501e7aac1c"
+      "sha256": "cb9e8b28910ca36c29d6a96e04e855944a8f3712b930821b2bfe475a36b66e49"
     },
     {
       "file": "blast-door.glb",
-      "bytes": 39304,
+      "bytes": 39312,
       "triangles": 190,
       "primitives": 6,
       "nodes": 2,
@@ -66,11 +74,11 @@
           "channels": 1
         }
       ],
-      "sha256": "67a05895633eda6f4bdb39d3ea519142523a846d3ab61f1c7e5a2590532911ff"
+      "sha256": "a27ba4840848da06c51568f630c18c7fd4eca67f4458bd1c469d28d98fbc6c53"
     },
     {
       "file": "breach-panel.glb",
-      "bytes": 33696,
+      "bytes": 34496,
       "triangles": 114,
       "primitives": 8,
       "nodes": 3,
@@ -78,9 +86,13 @@
         {
           "name": "Unlock",
           "channels": 2
+        },
+        {
+          "name": "Vented",
+          "channels": 2
         }
       ],
-      "sha256": "06260e4ae03232e4e02b16c95b6a122ec2958a739943b89795c9eee92531f6f9"
+      "sha256": "6b043ab30adabc608c89619bf72ac32736b5fb05211f994eded36a01332fdc8e"
     },
     {
       "file": "extraction-pad.glb",
@@ -90,6 +102,65 @@
       "nodes": 1,
       "animations": [],
       "sha256": "78c2cc07b6607b8d18f134e49e2da283a0fa0b0f96263a33653150be03701d5c"
+    },
+    {
+      "file": "data-core.glb",
+      "bytes": 39172,
+      "triangles": 302,
+      "primitives": 6,
+      "nodes": 2,
+      "animations": [],
+      "sha256": "351abffa00ba0f87af9745b1e14cd140f9f35158d9ea5ee17aeb9f35514e99d5"
+    },
+    {
+      "file": "med-kit.glb",
+      "bytes": 23152,
+      "triangles": 150,
+      "primitives": 4,
+      "nodes": 1,
+      "animations": [],
+      "sha256": "6b36761518bda9b20aefde6f9b06037eb24e28f5bdfbd04827e7fc6d8d89a2c0"
+    },
+    {
+      "file": "overcharge-module.glb",
+      "bytes": 41644,
+      "triangles": 330,
+      "primitives": 6,
+      "nodes": 2,
+      "animations": [],
+      "sha256": "e4f6d43c4a628ed68dc2a654b988df64776df021c384cfe3c05ec44673beb955"
+    },
+    {
+      "file": "checkpoint-beacon.glb",
+      "bytes": 26104,
+      "triangles": 228,
+      "primitives": 3,
+      "nodes": 3,
+      "animations": [
+        {
+          "name": "Waiting",
+          "channels": 2
+        },
+        {
+          "name": "Online",
+          "channels": 2
+        }
+      ],
+      "sha256": "1ecff326ae670981e8af200572d2b0881187eb9e3fdc36a68e1b772322126c4a"
+    },
+    {
+      "file": "extraction-ending.glb",
+      "bytes": 203392,
+      "triangles": 1494,
+      "primitives": 90,
+      "nodes": 34,
+      "animations": [
+        {
+          "name": "Departure",
+          "channels": 4
+        }
+      ],
+      "sha256": "98042a0aef5eedc00bb1f1900e41b498413543488cbc798e24ca7b851c496018"
     }
   ],
   "audio": [
@@ -155,6 +226,69 @@
       "peak": 0.145,
       "bytes": 39734,
       "sha256": "a9787a8bcede38e35103f0cced690e90483428083625984e4ae9c7b535825969"
+    },
+    {
+      "file": "alert-ping.wav",
+      "seconds": 0.3,
+      "sampleRate": 22050,
+      "channels": 1,
+      "peak": 0.1858167551589185,
+      "bytes": 13274,
+      "sha256": "d61698041b6ddda12e5aae3aa2bc03f6a4812b7719c2b6eefea56cc50f6b9c5d"
+    },
+    {
+      "file": "critical-hit.wav",
+      "seconds": 0.22,
+      "sampleRate": 22050,
+      "channels": 1,
+      "peak": 0.4134455028504332,
+      "bytes": 9746,
+      "sha256": "6afb68b5d08da6e66302db8d1227409faff00475c5cee77c43524c3056444529"
+    },
+    {
+      "file": "pickup-chime.wav",
+      "seconds": 0.6,
+      "sampleRate": 22050,
+      "channels": 1,
+      "peak": 0.27938735947559923,
+      "bytes": 26504,
+      "sha256": "eebb19d4ff1e65aea2099710da51de69177f6f3566a8d41c7ee904941159f92c"
+    },
+    {
+      "file": "sector-secured.wav",
+      "seconds": 1.3,
+      "sampleRate": 22050,
+      "channels": 1,
+      "peak": 0.16655218342348138,
+      "bytes": 57374,
+      "sha256": "c487e56b6ce37e688ace0960a32388408acfc65ac0820d2306bfd177d4ccaa85"
+    },
+    {
+      "file": "reboot.wav",
+      "seconds": 1,
+      "sampleRate": 22050,
+      "channels": 1,
+      "peak": 0.23590944949625742,
+      "bytes": 44144,
+      "sha256": "1fba3e5c47c850037aaa55cf433af6bcf852013be6bb4e0a34a94c294fec3d4e"
+    },
+    {
+      "file": "purge-alarm.wav",
+      "seconds": 2,
+      "sampleRate": 22050,
+      "channels": 1,
+      "peak": 0.17,
+      "bytes": 88244,
+      "sha256": "bb4de7b74bdabaf9f1f8f94984cef8a5c85c63e47e31c79c222cfd5701d357c6"
+    },
+    {
+      "file": "mission-complete.wav",
+      "seconds": 2.6,
+      "sampleRate": 22050,
+      "channels": 1,
+      "peak": 0.2416991942529064,
+      "bytes": 114704,
+      "sha256": "9c212e984afe5fd209ba63e08a4143fe8c379a3c2abeb16663661428e4a67251"
     }
   ],
   "textures": [
@@ -190,8 +324,15 @@
       "file": "signage.png",
       "width": 512,
       "height": 512,
-      "bytes": 5273,
-      "sha256": "ad537a5b9bf712819996772b25b2b72fd17c888890869e6170c41a15fecdea82"
+      "bytes": 5281,
+      "sha256": "f546766d6dd6a89b6fbe2843f124c1cd61c2cf7c3c23124d44d1ac6550bdd8a8"
+    },
+    {
+      "file": "signage-2.png",
+      "width": 512,
+      "height": 512,
+      "bytes": 5356,
+      "sha256": "b032b906c6c2ddd7ce4bac4715015f41d143c1294564b42ea05e59056f225e14"
     },
     {
       "file": "hazard-stripes.png",

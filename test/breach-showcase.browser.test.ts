@@ -13,8 +13,10 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { parseInputScript } from '@aegis/harness';
+import { parseInputScript, runScene } from '@aegis/harness';
 import {
+  SCENE,
+  SEED,
   sectorBreachPitDeath,
   sectorBreachWallSlide,
 } from '../games/fps/src/sector-breach.gametest.js';
@@ -22,7 +24,7 @@ import { pocGames, pocStaticGames, pocStaticModules } from '../poc/poc-games.mjs
 import { startDevServer } from '../packages/render-three/src/dev-server.js';
 import type { DevServer } from '../packages/render-three/src/dev-server.js';
 import { exportStaticSite } from '../packages/render-three/src/static-site.js';
-import { compileDomInput } from '../packages/render-three/src/script-input.js';
+import { compileDomInput, framesFromPlan } from '../packages/render-three/src/script-input.js';
 import type { DomInputPlan } from '../packages/render-three/src/script-input.js';
 import { BINDINGS } from '../packages/render-three/src/bindings.js';
 import {
@@ -42,9 +44,17 @@ import type { CdpSession, LaunchedBrowser } from '../packages/render-three/src/b
 import { navigateAndWait } from '../packages/render-three/src/browser-navigation.js';
 import type { EventLine } from '../packages/render-three/src/protocol.js';
 import { closeOwnedBrowser } from '../packages/render-three/src/testing/browser-lifecycle.js';
+import { sectorBreachPlugin } from '../games/fps/src/plugin.js';
 
 const VIEWPORT = { width: 1280, height: 720 };
 const PREFIX = '/review/sector-breach/';
+/** 11 GLBs (the win ending is preloaded) and 14 sounds. */
+const LOADED_FILES = 25;
+/**
+ * Facility, rifle, 10 sentries, 5 doors, breach panel, 3 relays, pad, 9 pickups, 3 beacons, and
+ * the win ending's isolated scene, which is instantiated up front so a win never waits on a load.
+ */
+const MODEL_INSTANCES = 35;
 const FRAME = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))))`;
 const READY = `globalThis.aegis?.presentation().status === 'ready'`;
 const AUDIO_OBSERVER = `(() => {
@@ -70,6 +80,9 @@ const READ = `(() => {
     lock: r.entity('button').object.getObjectByName('LockStatus').scale.toArray(),
     progress: document.getElementById('hud-progress').textContent,
     outcome: document.getElementById('hud-outcome').textContent,
+    objective: document.getElementById('hud-objective').textContent,
+    status: document.getElementById('hud-narrative-status').textContent,
+    ending: p.winEnding?.phase ?? 'none',
     locked: document.pointerLockElement === document.getElementById('stage'),
     camera: a.adapter.camera.matrixWorld.toArray(),
     viewport: [innerWidth, innerHeight],
@@ -112,6 +125,9 @@ interface Reading {
   lock: number[];
   progress: string;
   outcome: string;
+  objective: string;
+  status: string;
+  ending: string;
   locked: boolean;
   camera: number[];
   viewport: number[];
@@ -142,13 +158,37 @@ function plan(text: string, ticks: number): DomInputPlan {
   return compileDomInput(parsed.value.frames(ticks), BINDINGS.fps);
 }
 
-const win = plan(readFileSync('games/fps/play/sector-breach.input', 'utf8'), 600);
+/**
+ * The win route's DOM plan ends the tick after extraction (t1760 with whole-pixel aims, one tick
+ * after the script's own t1759): from then on the win ending owns input.
+ */
+const WIN_TICKS = 1761;
+const win = plan(readFileSync('games/fps/play/sector-breach.input', 'utf8'), WIN_TICKS);
 assert.equal(typeof sectorBreachPitDeath.input, 'string');
 assert.equal(typeof sectorBreachWallSlide.input, 'string');
-const loss = plan(sectorBreachPitDeath.input as string, 300);
+const loss = plan(sectorBreachPitDeath.input as string, 420);
 const walls = plan(sectorBreachWallSlide.input as string, 200);
 
+/**
+ * The hash the browser must reach on the win route. Mouse look is whole pixels (0.14° each), so
+ * the DOM plan cannot reproduce the script's aims bit for bit, and the browser's run is not the
+ * headless golden. It must be *exactly* the headless run of the frames the plan delivers —
+ * `framesFromPlan` replays the plan through the same live-input path the page uses — and that run
+ * must still win. Both halves are checked in `beforeAll`.
+ */
+let browserWinHash: string;
+
 beforeAll(async () => {
+  const headless = await runScene(SCENE, {
+    plugin: sectorBreachPlugin,
+    ticks: WIN_TICKS,
+    seed: SEED,
+    input: framesFromPlan(win, BINDINGS.fps),
+    captureTickHashes: false,
+  });
+  expect(headless.events.count('level.completed')).toBe(1);
+  expect(headless.events.count('player.died')).toBe(0);
+  browserWinHash = headless.hash;
   temporary = mkdtempSync(join(tmpdir(), 'aegis-breach-acceptance-'));
   artifacts =
     process.env['AEGIS_FPS_ARTIFACTS'] === undefined
@@ -356,6 +396,14 @@ async function open(transport: Transport): Promise<CdpSession> {
 
 async function reset(cdp: CdpSession, transport: Transport, input: DomInputPlan) {
   await command(cdp, transport, 'pause');
+  // A completed run leaves the win ending's modal over the stage; restarting closes it. Wait for
+  // the page itself to see the restart: until then gameplay input is still refused.
+  await command(cdp, transport, 'restart');
+  await until(
+    cdp,
+    `globalThis.aegis.tick() === 0 && globalThis.aegis.presentation().winEnding?.active !== true`,
+    (value) => value === true,
+  );
   for (const code of new Set(input.segments.flatMap((segment) => segment.keyDown)))
     await key(cdp, code, false);
   await mouseButton(cdp, false, 640, 360);
@@ -420,6 +468,11 @@ async function replay(
       at = target;
     }
   }
+  // Once the win ending owns the stage, gameplay input is refused by design; leave it alone. The
+  // ending is raised when the page presents the winning frame, so read after one.
+  await evaluate(cdp, FRAME);
+  const final = await evaluate<Reading>(cdp, READ);
+  if (final.ending === 'playing' || final.ending === 'shown') return final;
   for (const code of new Set(input.segments.flatMap((segment) => segment.keyDown)))
     await key(cdp, code, false);
   await mouseButton(cdp, false, cursor.x, cursor.y);
@@ -429,12 +482,12 @@ async function replay(
 
 describe('Sector Breach complete browser showcase', () => {
   for (const transport of ['dev', 'static'] as const) {
-    it(`${transport}: completes the original win, coolant-death and wall-slide routes with real gameplay input`, async () => {
+    it(`${transport}: completes the four-sector win, coolant-death and wall-slide routes with real gameplay input`, async () => {
       const cdp = await open(transport);
       try {
         const unlocked = await evaluate<Reading>(cdp, READ);
-        expect(unlocked.presentation.assets.loadedFiles).toBe(13);
-        expect(unlocked.presentation.assets.modelInstances).toBe(6);
+        expect(unlocked.presentation.assets.loadedFiles).toBe(LOADED_FILES);
+        expect(unlocked.presentation.assets.modelInstances).toBe(MODEL_INSTANCES);
         const result = await replay(
           cdp,
           transport,
@@ -442,42 +495,55 @@ describe('Sector Breach complete browser showcase', () => {
           new Map([
             [0, 'start'],
             [21, 'panel'],
-            [44, 'door'],
-            [124, 'coolant'],
-            [136, 'jump'],
-            [177, 'combat'],
-            [193, 'shutdown'],
-            [241, 'extraction'],
-            [600, 'win'],
+            [75, 'first-core'],
+            [190, 'coolant'],
+            [241, 'k09-crown-shot'],
+            [367, 'double-takedown'],
+            [513, 'heavy'],
+            [790, 'overcharge'],
+            [869, 'gantry'],
+            [1148, 'relay-shielded'],
+            [1243, 'warden'],
+            [1393, 'purge'],
+            [1760, 'extraction'],
+            [WIN_TICKS, 'win'],
           ]),
         );
-        expect(result.hash).toBe('f86540b793f071a3');
-        expect(result.player.Health.current).toBe(90);
+        expect(result.hash).toBe(browserWinHash);
+        expect(result.player.Health.current).toBe(78);
         expect(result.grunt.Health.current).toBe(0);
         expect(result.door).toBeCloseTo(4.1, 5);
         expect(result.lock).toEqual([1, 1, 1]);
-        expect(result.progress).toBe('3 / 3 complete');
+        expect(result.progress).toBe('7 / 7 complete');
         expect(result.outcome).toBe('Objective complete');
+        expect(result.objective).toContain('rank S');
+        expect(result.status).toContain('CORES 5/5');
+        // The win ending took over the stage and released the mouse.
+        expect(result.ending).toBe('playing');
+        expect(result.locked).toBe(false);
         const log = await events(cdp, transport);
         const count = (type: string) => log.filter((event) => event.type === type).length;
-        expect(count('weapon.fired')).toBe(5);
-        expect(count('enemy.damaged')).toBe(2);
-        expect(count('damage.taken')).toBe(1);
+        expect(count('weapon.fired')).toBe(26);
+        expect(count('enemy.damaged')).toBe(19);
+        expect(count('enemy.killed')).toBe(10);
+        expect(count('damage.taken')).toBe(3);
         expect(count('level.completed')).toBe(1);
         expect(count('player.died')).toBe(0);
-        expect(result.presentation.render.effects.active).toBe(0);
-        expect(result.presentation.assets.modelInstances).toBe(6);
+        // One tick after extraction the pad's completion pulse is still running; nothing else is.
+        expect(result.presentation.render.effects.active).toBe(1);
+        expect(result.presentation.assets.modelInstances).toBe(MODEL_INSTANCES);
         expect(result.lights).toEqual({
-          world: { all: 6, point: 4 },
-          foreground: { all: 6, point: 4 },
+          world: { all: 10, point: 8 },
+          foreground: { all: 10, point: 8 },
         });
-        expect(result.locked).toBe(true);
         expect(result.foregroundDraws).toBeGreaterThan(0);
         expect(result.presentation.audio.status).toBe('ready');
         if (result.timings !== undefined) {
           expect(result.timings.drawCalls).toBeGreaterThan(0);
           expect(result.timings.drawCalls).toBeLessThanOrEqual(2000);
-          expect(result.timings.exchangeBytes).toBeLessThanOrEqual(24_000);
+          // The dev transport sends the whole world each frame; the 21x91 collision grid is most of
+          // it (~157 kB, against Null Meridian's ~104 kB for its 31x41 station).
+          expect(result.timings.exchangeBytes).toBeLessThanOrEqual(200_000);
           expect(
             result.timings.exchangeErrors,
             `Live exchange failure evidence: ${JSON.stringify(result.timings)}`,
@@ -489,24 +555,28 @@ describe('Sector Breach complete browser showcase', () => {
           transport,
           loss,
           new Map([
-            [147, 'pit-death'],
-            [300, 'loss'],
+            [147, 'pit-reboot'],
+            [361, 'pit-death'],
+            [420, 'loss'],
           ]),
         );
+        expect(dead.ending).not.toBe('playing');
         expect(dead.player.Dead).toBeDefined();
         expect(dead.player.Health.current).toBeLessThanOrEqual(0);
         expect(dead.outcome).toContain('Run ended');
         const lost = await events(cdp, transport);
+        expect(lost.filter((event) => event.type === 'player.downed')).toHaveLength(2);
         expect(lost.filter((event) => event.type === 'player.died')).toHaveLength(1);
         expect(lost.filter((event) => event.type === 'level.completed')).toHaveLength(0);
-        expect(lost.find((event) => event.type === 'player.died')?.tick).toBe(146);
+        expect(lost.find((event) => event.type === 'player.downed')?.tick).toBe(146);
+        expect(lost.find((event) => event.type === 'player.died')?.tick).toBe(360);
         const wall = await replay(cdp, transport, walls, new Map([[200, 'wall-slide']]));
         expect(wall.player.Transform.position.x).toBeLessThanOrEqual(4.100001);
         expect(wall.player.Transform.position.x).toBeGreaterThan(4.0292);
         expect(wall.player.Transform.position.z).toBeLessThanOrEqual(5.100001);
         expect(wall.player.Transform.position.z).toBeGreaterThan(5.0292);
         expect(wall.player.Health.current).toBe(100);
-        expect(wall.presentation.assets.modelInstances).toBe(6);
+        expect(wall.presentation.assets.modelInstances).toBe(MODEL_INSTANCES);
         expect(wall.lights).toEqual(result.lights);
 
         if (transport === 'static') {
@@ -524,7 +594,7 @@ describe('Sector Breach complete browser showcase', () => {
       } finally {
         cdp.close();
       }
-    }, 240_000);
+    }, 720_000);
 
     it(`${transport}: responds to locked look/fire, plays only live audio and keeps self-depth`, async () => {
       const cdp = await open(transport);
@@ -612,7 +682,7 @@ describe('Sector Breach complete browser showcase', () => {
           muted,
           unmuted,
         });
-        expect(unmuted.presentation.assets.modelInstances).toBe(6);
+        expect(unmuted.presentation.assets.modelInstances).toBe(MODEL_INSTANCES);
         expect(unmuted.foregroundDraws).toBeGreaterThan(0);
         if (transport === 'static') {
           await evaluate(cdp, `window.dispatchEvent(new Event('beforeunload')); null`);
@@ -631,11 +701,11 @@ describe('Sector Breach complete browser showcase', () => {
     }, 150_000);
   }
 
-  it('restores the open dev door and HUD on reload without old audio, then restarts cleanly', async () => {
+  it('restores the open dev door, HUD and win card on reload without old audio, then restarts cleanly', async () => {
     const cdp = await open('dev');
     try {
       const result = await replay(cdp, 'dev', win);
-      expect(result.progress).toBe('3 / 3 complete');
+      expect(result.progress).toBe('7 / 7 complete');
       const origin = await evaluate<number>(cdp, 'performance.timeOrigin');
       await navigateAndWait(cdp, () => cdp.send('Page.reload', { ignoreCache: true }));
       await until(
@@ -645,30 +715,34 @@ describe('Sector Breach complete browser showcase', () => {
       );
       await sync(cdp);
       const reload = await capture(cdp, 'dev-reload');
-      expect(reload.hash).toBe('f86540b793f071a3');
+      expect(reload.hash).toBe(browserWinHash);
       expect(reload.door).toBeCloseTo(4.1, 5);
-      expect(reload.progress).toBe('3 / 3 complete');
+      expect(reload.progress).toBe('7 / 7 complete');
+      // A reconstructed win shows the finished card, not a replay of the cinematic.
+      expect(reload.ending).toBe('shown');
       expect(reload.presentation.audio.status).toBe('locked');
       expect(reload.presentation.audio.voices).toBe(0);
       expect(reload.presentation.audio.dropped).toBe(0);
-      await button(cdp, 'action-mute');
+      // The modal card owns the controls while it is shown.
+      await button(cdp, 'win-mute');
       await until(
         cdp,
         `globalThis.aegis.presentation().audio.status`,
         (value) => value === 'ready',
       );
       expect((await evaluate<Reading>(cdp, READ)).presentation.audio.voices).toBe(0);
-      await button(cdp, 'action-mute');
+      await button(cdp, 'win-mute');
       expect((await evaluate<Reading>(cdp, READ)).presentation.audio.muted).toBe(true);
-      await button(cdp, 'action-mute');
+      await button(cdp, 'win-mute');
       expect((await evaluate<Reading>(cdp, READ)).presentation.audio.muted).toBe(false);
-      await button(cdp, 'action-restart');
+      await button(cdp, 'win-restart');
       await until(cdp, 'globalThis.aegis.tick()', (tick) => tick === 0);
       await sync(cdp);
       const restarted = await evaluate<Reading>(cdp, READ);
+      expect(restarted.ending).toBe('hidden');
       expect(restarted.door).toBe(0);
       expect(restarted.lock).toEqual([0, 0, 0]);
-      expect(restarted.progress).toBe('0 / 3 complete');
+      expect(restarted.progress).toBe('0 / 7 complete');
       expect(restarted.presentation.assets).toEqual(result.presentation.assets);
       expect(restarted.lights).toEqual(result.lights);
       expect(restarted.presentation.audio.voices).toBe(0);
@@ -689,7 +763,7 @@ describe('Sector Breach complete browser showcase', () => {
     } finally {
       cdp.close();
     }
-  }, 240_000);
+  }, 480_000);
 
   it('keeps narrow-screen aim readable and refuses a missing required rifle before retrying', async () => {
     const asset = `${PREFIX}assets/fps/vaultline-rifle.glb`;

@@ -1,7 +1,8 @@
 /**
- * `@aegis/game-fps` — "Sector Breach", the proof-of-concept first-person game and the acceptance
- * test for `@aegis/mode-fps`. Shoot the panel to open the blast door, jump the coolant pit, kill
- * the security grunt, reach the exit — all headless and deterministic.
+ * `@aegis/game-fps` — "Sector Breach", the first-person demo game and the acceptance test for
+ * `@aegis/mode-fps`: a four-sector incursion — breach the blast door, clear the security room,
+ * cargo spine and coolant gantry, destroy the reactor Warden, vent the relays and extract before
+ * the purge — all headless and deterministic.
  * @packageDocumentation
  */
 export * from './components.js';

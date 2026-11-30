@@ -1,33 +1,156 @@
 # Sector Breach — scripted playthrough (deterministic, tick-addressed).
 # See docs/games/fps.md for the beat-by-beat narrative.
 
-# 0. Wall-occlusion proof. We spawn facing +Z with the grunt dead ahead at z=17 and nothing but
-#    the sealed blast door between us. The ray must stop at that door (hitscan.hit target "wall"),
-#    never reach the grunt. Fired first, before any aim, so the shot's direction is unambiguous.
+# 0. Wall-occlusion proof. Spawned facing +Z with K-09 dead ahead at z=17 and nothing but the
+#    sealed blast door between us: the ray must stop at that door (hitscan.hit target "wall").
 press Fire @4
 
-# 1. Face the east wall panel and shoot it to open the blast door.
+# 1. Arrival Bay: shoot the amber breach panel on the east wall to open the blast door.
 aim 90 0 @8
 press Fire @20
 
-# 2. Face north (into the facility) and advance out of the start room.
-aim 0 0 @32
-axis Forward 1 40..124
+# 2. Detour for the first data core in the bay's north-west corner, then line up on the corridor.
+aim -90 0 @24
+axis Forward 1 24..64
+aim 0 0 @64
+axis Forward 1 64..84
+aim 90 0 @84
+axis Forward 1 84..124
+aim 0 0 @124
+axis Forward 1 124..188
 
-# 2b. Vertical-aim proof: nose down 40 degrees and fire straight up the corridor. Level, this shot
-#     would hit the grunt; pitched down it passes under its hitbox and misses. Pitch is restored
-#     before the pit jump, and pitch does not steer movement, so the run is otherwise untouched.
-aim 0 -40 @96
-press Fire @100
-aim 0 0 @108
+# 2b. Vertical-aim proof: nose down 40 degrees and fire up the corridor. Level, this shot would hit
+#     K-09; pitched down it passes under its hitbox. Pitch does not steer movement.
+aim 0 -40 @160
+press Fire @164
+aim 0 0 @172
 
 # 3. Leap the coolant pit — take off just before its south lip.
-press Jump @124
-axis Forward 1 124..170
+press Jump @188
+axis Forward 1 188..234
 
-# 4. Hold at the mouth of the north room and put two rounds into the grunt.
-press Fire @176
-press Fire @192
+# 4. K-09: one round into its optic crown is a critical hit — a one-shot precision takedown.
+aim 0 8 @236
+press Fire @240
+aim 0 0 @248
 
-# 5. Advance to the extraction door.
-axis Forward 1 210..320
+# 5. Airlock 07 opens as the security room falls; walk through to the cargo spine threshold.
+axis Forward 1 250..346
+
+# 6. Cargo Spine. One step in and both flank sentries acquire us at once; their 30-tick telegraph
+#    is the window to put a crown shot into each before either fires: a double takedown.
+axis Forward 1 346..365
+aim -42.71 1.7 @365
+press Fire @366
+aim 42.71 1.7 @372
+press Fire @378
+
+# 7. Sweep the west alcove for the second data core.
+aim -90 0 @380
+axis Forward 1 380..455
+aim 90 0 @455
+axis Forward 1 455..500
+aim 0 0 @500
+axis Forward 1 500..510
+
+# 8. The heavy sentry acquires us past the centre crates: two crown shots inside its telegraph.
+aim 14.6 2.6 @511
+press Fire @512
+press Fire @524
+
+# 9. The east lane sentry only fires along its lane — shoot it from outside the lane.
+aim 49.2 1.0 @530
+press Fire @536
+
+# 10. Cargo gate opens. Grab the third core in the north-west corner, then through the gate.
+aim 0 0 @540
+axis Forward 1 540..665
+aim -90 0 @665
+axis Forward 1 665..697
+aim 90 0 @697
+axis Forward 1 697..759
+aim 0 0 @759
+axis Forward 1 759..804
+
+# 11. Coolant Gantry. Stepping to the lip wakes the sniper on the far side (a 45-tick telegraph);
+#     the overcharged crown shot drops it before it can fire.
+axis Forward 1 804..823
+aim 7.3 0.9 @823
+press Fire @824
+
+# 12. First gap. Take off at the lip and land on the middle platform.
+aim 0 0 @826
+press Jump @826
+axis Forward 1 826..866
+
+# 13. The near sentry is out of its own range but not ours.
+aim -10.7 1.4 @867
+press Fire @868
+
+# 14. Fourth data core on the platform's west edge, then the second gap.
+aim -90 0 @870
+axis Forward 1 870..895
+aim 0 0 @895
+press Jump @905
+axis Forward 1 895..951
+
+# 15. Round the crate for the med kit, then the wide third gap.
+aim 90 0 @951
+axis Forward 1 951..1006
+aim 0 0 @1006
+press Jump @1006
+axis Forward 1 1006..1056
+aim -90 0 @1056
+axis Forward 1 1056..1086
+aim 0 0 @1086
+axis Forward 1 1086..1141
+
+# 16. Reactor Core. Step into the room with the reactor column between us and the Warden. A relay
+#     on the far wall is already in view - but it deflects the shot while the Warden stands.
+axis Forward 1 1141..1146
+aim 16.39 0 @1146
+press Fire @1147
+
+# 16b. Step out on the column's east side: the Warden acquires us with a 45-tick telegraph and we
+#      start working its crown - nine overcharged crown shots.
+aim 90 0 @1150
+axis Forward 1 1150..1180
+aim 0 0 @1180
+axis Forward 1 1180..1240
+aim -20.56 8.6 @1241
+press Fire @1242
+press Fire @1250
+press Fire @1258
+press Fire @1266
+press Fire @1274
+press Fire @1282
+press Fire @1290
+press Fire @1298
+press Fire @1306
+
+# 17. Past the column both escorts acquire us together: two more crown shots inside the telegraph.
+aim 0 0 @1308
+axis Forward 1 1308..1358
+aim 36.87 3 @1359
+press Fire @1360
+aim -66.04 1.5 @1364
+press Fire @1368
+
+# 18. The relays drop their shields with the Warden: vent all three. The purge starts.
+aim 101.3 0 @1372
+press Fire @1376
+aim -95.2 0 @1380
+press Fire @1384
+aim 18.43 0 @1388
+press Fire @1392
+
+# 19. Twenty seconds. Detour for the last data core in the south-east corner, then extract.
+aim 153.43 0 @1394
+axis Forward 1 1394..1499
+aim 0 0 @1499
+axis Forward 1 1499..1653
+aim -90 0 @1653
+axis Forward 1 1653..1730
+aim 0 0 @1730
+axis Forward 1 1730..1770
+
