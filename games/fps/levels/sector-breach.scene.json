@@ -4,42 +4,159 @@
   "mode": "fps",
   "resources": {
     "fps.floorplan": {
-      "width": 11,
-      "height": 21,
+      "width": 21,
+      "height": 91,
       "tileSize": 1,
-      "origin": { "x": -5, "z": 0 },
+      "origin": {
+        "x": -10,
+        "z": 0
+      },
       "rows": [
-        "###########",
-        "#....E....#",
-        "#.........#",
-        "#....G....#",
-        "#.........#",
-        "####...####",
-        "####...####",
-        "####TTT####",
-        "####TTT####",
-        "####...####",
-        "####...####",
-        "####...####",
-        "#####=#####",
-        "#####.#####",
-        "#####.#####",
-        "#.........#",
-        "#.........#",
-        "#.........#",
-        "#....P...B#",
-        "#.........#",
-        "###########"
+        "#####################",
+        "########.....########",
+        "########..E..########",
+        "########.....########",
+        "########.....########",
+        "##########=##########",
+        "##.................##",
+        "##.................##",
+        "##.................##",
+        "##.................##",
+        "##.................##",
+        "##...C.........C...##",
+        "##.................##",
+        "##.................##",
+        "##.......RRR.......##",
+        "##.......RRR.......##",
+        "##.......RRR.......##",
+        "##.................##",
+        "##.................##",
+        "##...CC.......CC...##",
+        "##.................##",
+        "##.................##",
+        "##.................##",
+        "##.................##",
+        "#########...#########",
+        "#########...#########",
+        "#########...#########",
+        "##########=##########",
+        "#######.......#######",
+        "#######.......#######",
+        "#######.......#######",
+        "#######TTTTTTT#######",
+        "#######TTTTTTT#######",
+        "#######TTTTTTT#######",
+        "#######.......#######",
+        "#######...C...#######",
+        "#######.......#######",
+        "#######TTTTTTT#######",
+        "#######TTTTTTT#######",
+        "#######.......#######",
+        "#######.......#######",
+        "#######.......#######",
+        "#######TTTTTTT#######",
+        "#######TTTTTTT#######",
+        "#######.......#######",
+        "#######.......#######",
+        "#########...#########",
+        "#########...#########",
+        "#########...#########",
+        "##########=##########",
+        "##.................##",
+        "##.................##",
+        "##......C...C......##",
+        "##.................##",
+        "##....C.......C....##",
+        "##....C.......C....##",
+        "##.................##",
+        "##.................##",
+        "##.......CCC.......##",
+        "##.................##",
+        "##.................##",
+        "##..C...........C..##",
+        "##..CC.........CC..##",
+        "#..................##",
+        "#..................##",
+        "#..................##",
+        "#########...#########",
+        "#########...#########",
+        "#########...#########",
+        "#########...#########",
+        "##########=##########",
+        "######.........######",
+        "######.........######",
+        "######....G....######",
+        "######.........######",
+        "#########...#########",
+        "#########...#########",
+        "#########TTT#########",
+        "#########TTT#########",
+        "#########...#########",
+        "#########...#########",
+        "#########...#########",
+        "##########=##########",
+        "##########.##########",
+        "##########.##########",
+        "######.........######",
+        "######.........######",
+        "######.........######",
+        "######....P...B######",
+        "######.........######",
+        "#####################"
       ],
       "legend": {
-        "#": { "solid": true, "floor": 0, "ceil": 4 },
-        ".": { "solid": false, "floor": 0, "ceil": 4 },
-        "P": { "solid": false, "floor": 0, "ceil": 4 },
-        "B": { "solid": false, "floor": 0, "ceil": 4 },
-        "G": { "solid": false, "floor": 0, "ceil": 4 },
-        "E": { "solid": false, "floor": 0, "ceil": 4 },
-        "=": { "solid": true, "floor": 0, "ceil": 4, "door": true },
-        "T": { "solid": false, "floor": -3, "ceil": 4, "hazard": true }
+        "#": {
+          "solid": true,
+          "floor": 0,
+          "ceil": 4
+        },
+        ".": {
+          "solid": false,
+          "floor": 0,
+          "ceil": 4
+        },
+        "P": {
+          "solid": false,
+          "floor": 0,
+          "ceil": 4
+        },
+        "B": {
+          "solid": false,
+          "floor": 0,
+          "ceil": 4
+        },
+        "G": {
+          "solid": false,
+          "floor": 0,
+          "ceil": 4
+        },
+        "E": {
+          "solid": false,
+          "floor": 0,
+          "ceil": 4
+        },
+        "=": {
+          "solid": true,
+          "floor": 0,
+          "ceil": 4,
+          "door": true
+        },
+        "T": {
+          "solid": false,
+          "floor": -3,
+          "ceil": 4,
+          "hazard": true
+        },
+        "C": {
+          "solid": true,
+          "floor": 0,
+          "ceil": 2.4
+        },
+        "R": {
+          "solid": true,
+          "floor": 0,
+          "ceil": 4
+        }
       }
     }
   },
@@ -48,28 +165,88 @@
       "id": "player",
       "tags": ["Player"],
       "components": {
-        "Transform": { "position": { "x": 0, "y": 0, "z": 2 } },
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 2
+          }
+        },
         "CapsuleBody": {
           "radius": 0.4,
           "height": 1.8,
-          "velocity": { "x": 0, "y": 0, "z": 0 },
+          "velocity": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
           "grounded": false
         },
-        "FpsController": { "moveSpeed": 6, "gravity": 24, "jumpSpeed": 8, "maxPitchDeg": 89 },
-        "LookState": { "yawDeg": 0, "pitchDeg": 0 },
-        "FpsCamera": { "eyeHeight": 1.6, "fovDegrees": 75, "near": 0.1, "far": 1000 },
-        "Hitscan": { "range": 100, "damage": 25, "cooldownTicks": 12, "cooldownRemaining": 0 },
-        "Health": { "current": 100, "max": 100 }
+        "FpsController": {
+          "moveSpeed": 6,
+          "gravity": 24,
+          "jumpSpeed": 8,
+          "maxPitchDeg": 89
+        },
+        "LookState": {
+          "yawDeg": 0,
+          "pitchDeg": 0
+        },
+        "FpsCamera": {
+          "eyeHeight": 1.6,
+          "fovDegrees": 75,
+          "near": 0.1,
+          "far": 1000
+        },
+        "Hitscan": {
+          "range": 100,
+          "damage": 25,
+          "cooldownTicks": 12,
+          "cooldownRemaining": 0
+        },
+        "Health": {
+          "current": 100,
+          "max": 100
+        }
+      }
+    },
+    {
+      "id": "mission",
+      "components": {
+        "Mission": {
+          "coresTotal": 5,
+          "reboots": 2,
+          "respawn": {
+            "x": 0,
+            "y": 0,
+            "z": 2
+          },
+          "respawnYaw": 0
+        }
       }
     },
     {
       "id": "button",
       "tags": ["Button"],
       "components": {
-        "Transform": { "position": { "x": 4, "y": 0, "z": 2 } },
+        "Transform": {
+          "position": {
+            "x": 4,
+            "y": 0,
+            "z": 2
+          }
+        },
         "HitBox": {
-          "half": { "x": 0.3, "y": 0.8, "z": 0.6 },
-          "offset": { "x": 0, "y": 1.6, "z": 0 }
+          "half": {
+            "x": 0.3,
+            "y": 0.8,
+            "z": 0.6
+          },
+          "offset": {
+            "x": 0,
+            "y": 1.6,
+            "z": 0
+          }
         }
       }
     },
@@ -77,49 +254,1043 @@
       "id": "grunt",
       "tags": ["Enemy"],
       "components": {
-        "Transform": { "position": { "x": 0, "y": 0, "z": 17 } },
-        "HitBox": {
-          "half": { "x": 0.4, "y": 1.0, "z": 0.5 },
-          "offset": { "x": 0, "y": 1.0, "z": 0 }
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 17
+          }
         },
-        "Health": { "current": 50, "max": 50 },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
         "GruntAi": {
           "range": 6,
           "damage": 10,
           "fireInterval": 90,
           "cooldownRemaining": 0,
-          "facing": { "x": 0, "y": 0, "z": -1 }
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "windup": 20,
+          "sector": "A",
+          "points": 100
         }
       }
     },
     {
-      "id": "exit",
+      "id": "sentry-b1",
+      "tags": ["Enemy"],
       "components": {
-        "Transform": { "position": { "x": 0, "y": 0, "z": 19 } },
-        "Trigger": {
-          "kind": "goal",
-          "shape": "box",
-          "half": { "x": 2, "y": 1.5, "z": 1 },
-          "radius": 1
+        "Transform": {
+          "position": {
+            "x": -6,
+            "y": 0,
+            "z": 33
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 120,
+          "lane": 1.5,
+          "range": 9,
+          "damage": 10,
+          "fireInterval": 70,
+          "windup": 30,
+          "sector": "B"
+        }
+      }
+    },
+    {
+      "id": "sentry-b2",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 33
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 120,
+          "lane": 1.5,
+          "range": 9,
+          "damage": 10,
+          "fireInterval": 70,
+          "windup": 30,
+          "sector": "B"
+        }
+      }
+    },
+    {
+      "id": "heavy-b3",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 39
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.45999999999999996,
+            "y": 1.15,
+            "z": 0.575
+          },
+          "offset": {
+            "x": 0,
+            "y": 1.15,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 100,
+          "max": 100
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 120,
+          "lane": 1.5,
+          "range": 12,
+          "damage": 15,
+          "fireInterval": 80,
+          "windup": 36,
+          "sector": "B",
+          "critY": 1.95,
+          "points": 200
+        }
+      }
+    },
+    {
+      "id": "sentry-b4",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 8,
+            "y": 0,
+            "z": 37
+          },
+          "rotation": {
+            "x": 0,
+            "y": 0.7071068,
+            "z": 0,
+            "w": 0.7071068
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": -1,
+            "y": 0,
+            "z": 0
+          },
+          "range": 12,
+          "damage": 10,
+          "fireInterval": 60,
+          "windup": 20,
+          "sector": "B",
+          "track": false,
+          "lane": 1.5
+        }
+      }
+    },
+    {
+      "id": "sentry-c1",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": -2,
+            "y": 0,
+            "z": 61
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 120,
+          "lane": 1.5,
+          "range": 10,
+          "damage": 10,
+          "fireInterval": 70,
+          "windup": 30,
+          "sector": "C"
+        }
+      }
+    },
+    {
+      "id": "sniper-c2",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 2,
+            "y": 0,
+            "z": 62
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 90,
+          "lane": 1.5,
+          "range": 16,
+          "damage": 15,
+          "fireInterval": 100,
+          "windup": 45,
+          "sector": "C",
+          "points": 150
+        }
+      }
+    },
+    {
+      "id": "warden",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 81
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.6000000000000001,
+            "y": 1.5,
+            "z": 0.75
+          },
+          "offset": {
+            "x": 0,
+            "y": 1.5,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 600,
+          "max": 600
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 180,
+          "lane": 1.5,
+          "range": 16,
+          "damage": 12,
+          "fireInterval": 36,
+          "windup": 45,
+          "sector": "D",
+          "critY": 2.55,
+          "points": 1500
+        }
+      }
+    },
+    {
+      "id": "sentry-d1",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": -6,
+            "y": 0,
+            "z": 82
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 120,
+          "lane": 1.5,
+          "range": 12,
+          "damage": 10,
+          "fireInterval": 60,
+          "windup": 30,
+          "sector": "D"
+        }
+      }
+    },
+    {
+      "id": "sentry-d2",
+      "tags": ["Enemy"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 6,
+            "y": 0,
+            "z": 82
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.4,
+            "y": 1,
+            "z": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "Health": {
+          "current": 50,
+          "max": 50
+        },
+        "GruntAi": {
+          "cooldownRemaining": 0,
+          "facing": {
+            "x": 0,
+            "y": 0,
+            "z": -1
+          },
+          "track": true,
+          "fovDeg": 120,
+          "lane": 1.5,
+          "range": 12,
+          "damage": 10,
+          "fireInterval": 60,
+          "windup": 30,
+          "sector": "D"
+        }
+      }
+    },
+    {
+      "id": "sector-a",
+      "components": {
+        "Sector": {
+          "id": "A",
+          "label": "SECURITY ROOM",
+          "event": "security.cleared",
+          "bonus": 300
+        }
+      }
+    },
+    {
+      "id": "sector-b",
+      "components": {
+        "Sector": {
+          "id": "B",
+          "label": "CARGO SPINE",
+          "event": "cargo.secured",
+          "bonus": 500
+        }
+      }
+    },
+    {
+      "id": "sector-c",
+      "components": {
+        "Sector": {
+          "id": "C",
+          "label": "COOLANT GANTRY",
+          "event": "gantry.secured",
+          "bonus": 500
+        }
+      }
+    },
+    {
+      "id": "sector-d",
+      "components": {
+        "Sector": {
+          "id": "D",
+          "label": "REACTOR CORE",
+          "event": "warden.destroyed",
+          "bonus": 1000
+        }
+      }
+    },
+    {
+      "id": "blast-door",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 8
+          }
+        },
+        "Door": {
+          "half": {
+            "x": 0.5,
+            "z": 0.5
+          },
+          "lock": "button",
+          "button": "button",
+          "emits": "door.opened"
+        }
+      }
+    },
+    {
+      "id": "airlock",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 20
+          }
+        },
+        "Door": {
+          "half": {
+            "x": 0.5,
+            "z": 0.5
+          },
+          "lock": "event",
+          "opensOn": "security.cleared",
+          "emits": "airlock.opened"
+        }
+      }
+    },
+    {
+      "id": "cargo-gate",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 41
+          }
+        },
+        "Door": {
+          "half": {
+            "x": 0.5,
+            "z": 0.5
+          },
+          "lock": "event",
+          "opensOn": "cargo.secured",
+          "emits": "cargo.gate.opened"
+        }
+      }
+    },
+    {
+      "id": "gantry-gate",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 63
+          }
+        },
+        "Door": {
+          "half": {
+            "x": 0.5,
+            "z": 0.5
+          },
+          "lock": "event",
+          "opensOn": "gantry.secured",
+          "emits": "gantry.gate.opened"
+        }
+      }
+    },
+    {
+      "id": "extraction-gate",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 85
+          }
+        },
+        "Door": {
+          "half": {
+            "x": 0.5,
+            "z": 0.5
+          },
+          "lock": "event",
+          "opensOn": "reactor.purged",
+          "emits": "extraction.opened"
+        }
+      }
+    },
+    {
+      "id": "relay-east",
+      "tags": ["Button"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 8,
+            "y": 0,
+            "z": 77
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.3,
+            "y": 0.8,
+            "z": 0.6
+          },
+          "offset": {
+            "x": 0,
+            "y": 1.6,
+            "z": 0
+          }
+        },
+        "Relay": {
+          "requires": "D"
+        }
+      }
+    },
+    {
+      "id": "relay-west",
+      "tags": ["Button"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": -8,
+            "y": 0,
+            "z": 77
+          },
+          "rotation": {
+            "x": 0,
+            "y": 1,
+            "z": 0,
+            "w": 0
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.3,
+            "y": 0.8,
+            "z": 0.6
+          },
+          "offset": {
+            "x": 0,
+            "y": 1.6,
+            "z": 0
+          }
+        },
+        "Relay": {
+          "requires": "D"
+        }
+      }
+    },
+    {
+      "id": "relay-north",
+      "tags": ["Button"],
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 5,
+            "y": 0,
+            "z": 84
+          },
+          "rotation": {
+            "x": 0,
+            "y": -0.7071068,
+            "z": 0,
+            "w": 0.7071068
+          }
+        },
+        "HitBox": {
+          "half": {
+            "x": 0.6,
+            "y": 0.8,
+            "z": 0.3
+          },
+          "offset": {
+            "x": 0,
+            "y": 1.6,
+            "z": 0
+          }
+        },
+        "Relay": {
+          "requires": "D"
+        }
+      }
+    },
+    {
+      "id": "core-1",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": -4,
+            "y": 0,
+            "z": 4
+          }
+        },
+        "Pickup": {
+          "kind": "core",
+          "amount": 250,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "core-2",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": -8,
+            "y": 0,
+            "z": 26
+          }
+        },
+        "Pickup": {
+          "kind": "core",
+          "amount": 250,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "core-3",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": -7,
+            "y": 0,
+            "z": 40
+          }
+        },
+        "Pickup": {
+          "kind": "core",
+          "amount": 250,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "core-4",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": -3,
+            "y": 0,
+            "z": 50
+          }
+        },
+        "Pickup": {
+          "kind": "core",
+          "amount": 250,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "core-5",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 8,
+            "y": 0,
+            "z": 68
+          }
+        },
+        "Pickup": {
+          "kind": "core",
+          "amount": 250,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "med-1",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 8,
+            "y": 0,
+            "z": 26
+          }
+        },
+        "Pickup": {
+          "kind": "med",
+          "amount": 40,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "med-2",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 3,
+            "y": 0,
+            "z": 56
+          }
+        },
+        "Pickup": {
+          "kind": "med",
+          "amount": 40,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "med-3",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 66
+          }
+        },
+        "Pickup": {
+          "kind": "med",
+          "amount": 40,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "overcharge",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 44
+          }
+        },
+        "Pickup": {
+          "kind": "overcharge",
+          "amount": 100,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "id": "cp-airlock",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 22
+          }
+        },
+        "Checkpoint": {
+          "label": "AIRLOCK 07",
+          "yaw": 0,
+          "half": {
+            "x": 1.5,
+            "z": 0.6
+          }
+        }
+      }
+    },
+    {
+      "id": "cp-gantry",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 43
+          }
+        },
+        "Checkpoint": {
+          "label": "GANTRY ACCESS",
+          "yaw": 0,
+          "half": {
+            "x": 1.5,
+            "z": 0.6
+          }
+        }
+      }
+    },
+    {
+      "id": "cp-reactor",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 65
+          }
+        },
+        "Checkpoint": {
+          "label": "REACTOR APPROACH",
+          "yaw": 0,
+          "half": {
+            "x": 1.5,
+            "z": 0.6
+          }
         }
       }
     },
     {
       "id": "pit",
       "components": {
-        "Transform": { "position": { "x": 0, "y": -2, "z": 12.5 } },
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": -2,
+            "z": 12.5
+          }
+        },
         "Trigger": {
           "kind": "hazard",
           "shape": "box",
-          "half": { "x": 1.5, "y": 1.5, "z": 1.5 },
+          "half": {
+            "x": 1.5,
+            "y": 1.5,
+            "z": 1.5
+          },
           "radius": 1,
-          "data": { "cause": "coolant" }
+          "data": {
+            "cause": "coolant"
+          }
+        }
+      }
+    },
+    {
+      "id": "pit-c1",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": -2,
+            "z": 47.5
+          }
+        },
+        "Trigger": {
+          "kind": "hazard",
+          "shape": "box",
+          "half": {
+            "x": 3.5,
+            "y": 1.5,
+            "z": 1
+          },
+          "radius": 1,
+          "data": {
+            "cause": "coolant"
+          }
+        }
+      }
+    },
+    {
+      "id": "pit-c2",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": -2,
+            "z": 52.5
+          }
+        },
+        "Trigger": {
+          "kind": "hazard",
+          "shape": "box",
+          "half": {
+            "x": 3.5,
+            "y": 1.5,
+            "z": 1
+          },
+          "radius": 1,
+          "data": {
+            "cause": "coolant"
+          }
+        }
+      }
+    },
+    {
+      "id": "pit-c3",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": -2,
+            "z": 58
+          }
+        },
+        "Trigger": {
+          "kind": "hazard",
+          "shape": "box",
+          "half": {
+            "x": 3.5,
+            "y": 1.5,
+            "z": 1.5
+          },
+          "radius": 1,
+          "data": {
+            "cause": "coolant"
+          }
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "components": {
+        "Transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 88
+          }
+        },
+        "Trigger": {
+          "kind": "goal",
+          "shape": "box",
+          "half": {
+            "x": 2,
+            "y": 1.5,
+            "z": 1
+          },
+          "radius": 1
         }
       }
     }
   ],
   "meta": {
     "author": "fps-slice",
-    "description": "Sector Breach — shoot the panel, jump the coolant pit, kill the grunt, reach the exit."
+    "description": "Sector Breach — breach the blast door, clear the security room, cargo spine and coolant gantry, destroy the reactor Warden, vent the relays and extract before the purge."
   }
 }

@@ -800,17 +800,20 @@ more than it looks.
 **fps** — absolute aim plus analog movement (`games/fps/play/sector-breach.input`):
 
 ```text
-# 1. Face the east wall panel and shoot it to open the blast door.
-aim 90 0 @8
+# 1. Arrival Bay: shoot the amber breach panel on the east wall to open the blast door.
+aim 88 0 @8
 press Fire @20
+aim 0 0 @24
 
-# 2. Face north (into the facility) and advance out of the start room.
-aim 0 0 @32
-axis Forward 1 40..124
+# 2. Sidestep for the first data core in the bay's north-west corner, then line up on the corridor.
+axis Strafe -1 24..64
+axis Forward 1 64..84
+axis Strafe 1 84..124
+axis Forward 1 124..188
 
 # 3. Leap the coolant pit — take off just before its south lip.
-press Jump @124
-axis Forward 1 124..170
+press Jump @188
+axis Forward 1 188..234
 ```
 
 Prefer `aim` over `look` when you know where you want to point: `aim` is absolute and survives
@@ -1128,7 +1131,7 @@ $ npx aegis inspect games/fps/levels/sector-breach.scene.json --plugin "@aegis/g
 
 Two caveats, and they are why you should assert on world state and use the frame only to
 understand: only entities the mode's `ViewProvider` considers renderable and in view appear at all
-— at tick 9 the run held five entities and the frame listed just the `button` — and the
+— at tick 9 the run held 42 entities and the frame listed just the `button` — and the
 fps `occluded` / `visibleFraction` fields are flagged in
 `docs/architecture.md` §8 as the least settled contract in the engine.
 

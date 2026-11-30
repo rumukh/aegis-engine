@@ -183,13 +183,18 @@ describe('Sector Breach original assets', () => {
     expect(inventory.assets.map((asset) => asset.file).sort()).toEqual([
       'blast-door.glb',
       'breach-panel.glb',
+      'checkpoint-beacon.glb',
+      'data-core.glb',
+      'extraction-ending.glb',
       'extraction-pad.glb',
       'kestrel-security.glb',
+      'med-kit.glb',
       'orbital-facility.glb',
+      'overcharge-module.glb',
       'vaultline-rifle.glb',
     ]);
-    expect(inventory.textures).toHaveLength(6);
-    expect(inventory.audio).toHaveLength(7);
+    expect(inventory.textures).toHaveLength(7);
+    expect(inventory.audio).toHaveLength(14);
     let total = 0;
     for (const entry of [...inventory.assets, ...inventory.textures, ...inventory.audio]) {
       const bytes = readFileSync(join(ASSETS, entry.file));
@@ -197,7 +202,9 @@ describe('Sector Breach original assets', () => {
       expect(createHash('sha256').update(bytes).digest('hex'), entry.file).toBe(entry.sha256);
       expect(bytes.length).toBeLessThan(3_000_000);
     }
-    expect(total).toBeLessThan(5_000_000);
+    // The four-sector facility is one 2.7 MB GLB; the whole kit stays well under a single page load
+    // of the horror game's facility alone.
+    expect(total).toBeLessThan(6_000_000);
     for (const texture of inventory.textures) {
       const bytes = readFileSync(join(ASSETS, texture.file));
       expect(bytes.readUInt32BE(0)).toBe(0x89504e47);
@@ -252,15 +259,58 @@ describe('Sector Breach original assets', () => {
       }
   });
 
-  it('covers all 105 floor cells and 72 wall boundaries, including the opened door and coolant', () => {
+  it('keeps every pickup inside its 0.9 m pickup radius and every beacon flush with the deck', () => {
+    // What you see is what you collect: a pickup drawn wider than its radius would read as taken
+    // from a spot that does not take it. Beacons are floor markings, never something to trip on.
+    const fixtures: readonly [string, number, number][] = [
+      ['data-core.glb', 0.9, 1.3],
+      ['med-kit.glb', 0.9, 1.3],
+      ['overcharge-module.glb', 0.9, 1.3],
+      ['checkpoint-beacon.glb', 1.5, 0.02],
+    ];
+    for (const [file, radius, height] of fixtures) {
+      const mesh = triangles(file);
+      expect(mesh.length, file).toBeGreaterThan(50);
+      for (const { vertices } of mesh)
+        for (const [x, y, z] of vertices) {
+          assert.ok(Math.abs(x) <= radius + 1e-5 && Math.abs(z) <= radius + 1e-5, file);
+          assert.ok(y >= -1e-5 && y <= height + 1e-5, `${file}: y ${y}`);
+        }
+    }
+  });
+
+  it('gives the win ending one ten-second Departure clip and one camera eye and target', () => {
+    const bytes = readFileSync(join(ASSETS, 'extraction-ending.glb'));
+    const doc = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()) as {
+      nodes: { name: string }[];
+      animations: { name: string; samplers: { input: number }[] }[];
+      accessors: { max?: number[] }[];
+    };
+    for (const name of ['ending-eye', 'ending-target'])
+      expect(doc.nodes.filter((node) => node.name === name)).toHaveLength(1);
+    const clips = doc.animations.filter((clip) => clip.name === 'Departure');
+    expect(clips).toHaveLength(1);
+    const duration = Math.max(
+      ...clips[0]!.samplers.map((sampler) => doc.accessors[sampler.input]?.max?.[0] ?? 0),
+    );
+    expect(duration).toBe(10);
+  });
+
+  it('covers all 835 floor cells and 378 wall boundaries, including the opened doors and coolant', () => {
     const mesh = triangles('orbital-facility.glb');
-    expect(mesh.length).toBeGreaterThan(10_000);
+    expect(mesh.length).toBeGreaterThan(14_000);
     expect(mesh.length).toBeLessThan(18_000);
     const scene = JSON.parse(readFileSync('games/fps/levels/sector-breach.scene.json', 'utf8')) as {
       resources: {
         'fps.floorplan': {
+          width: number;
+          height: number;
+          origin: { x: number; z: number };
           rows: string[];
-          legend: Record<string, { solid: boolean; door?: boolean; floor: number }>;
+          legend: Record<
+            string,
+            { solid: boolean; door?: boolean; hazard?: boolean; floor: number }
+          >;
         };
       };
     };
@@ -268,18 +318,24 @@ describe('Sector Breach original assets', () => {
     const cell = (col: number, row: number) => grid.legend[grid.rows[row]?.[col] ?? ''];
     let floors = 0;
     let walls = 0;
-    for (let row = 0; row < 21; row++)
-      for (let col = 0; col < 11; col++) {
+    let coolant = 0;
+    for (let row = 0; row < grid.height; row++)
+      for (let col = 0; col < grid.width; col++) {
         const here = cell(col, row);
         assert.ok(here);
         if (here.solid && !here.door) continue;
-        const x = col - 5;
-        const z = 20 - row;
+        const x = grid.origin.x + col;
+        const z = grid.origin.z + grid.height - 1 - row;
         expect(cast(mesh, [x, here.floor + 0.1, z], [0, -1, 0]), `floor ${col},${row}`).toBeCloseTo(
           0.1,
           4,
         );
         floors++;
+        if (here.hazard) {
+          // The coolant surface sits half a metre below the deck, over the pit floor.
+          expect(cast(mesh, [x, 0, z], [0, -1, 0]), `coolant ${col},${row}`).toBeCloseTo(0.5, 5);
+          coolant++;
+        }
         for (const [dc, dr] of [
           [-1, 0],
           [1, 0],
@@ -296,9 +352,9 @@ describe('Sector Breach original assets', () => {
           walls++;
         }
       }
-    expect(floors).toBe(105);
-    expect(walls).toBe(72);
-    expect(cast(mesh, [0, 0, 12], [0, -1, 0])).toBeCloseTo(0.5, 5);
+    expect(floors).toBe(835);
+    expect(walls).toBe(378);
+    expect(coolant).toBe(55);
   });
 
   it('maps wall-panel lettering upright rather than rotating the texture through 90 degrees', () => {

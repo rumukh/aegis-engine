@@ -104,10 +104,14 @@ the same picker as the mouse.
 [Game guide](docs/games/fps.md) ·
 [Source](games/fps)
 
-Shoot the access panel, breach the blast door, jump the coolant pit and survive the security
-encounter. This slice exercises **capsule movement, wall sliding, mouse look, raycasting,
-hitscan and triggers**. The presentation adds an authored facility, a weapon viewmodel,
-animated machinery and enemy feedback without changing the aim or collision model.
+A four-sector incursion into an orbital station: breach the blast door, clear the security room,
+the cargo spine and the coolant gantry, destroy the reactor Warden, vent its relays and extract
+before the purge. Telegraphed sentries, double-damage crown shots, takedown streaks, data cores,
+checkpoints with suit reboots and a scored, ranked debrief make each run worth replaying. This
+slice exercises **capsule movement, wall sliding, mouse look, raycasting, hitscan, height-aware
+cover and triggers**. The presentation adds an authored facility, a weapon viewmodel, animated
+machinery, state-driven enemy poses and an extraction cinematic without changing the aim or
+collision model.
 
 **Controls:** WASD to move, Space to jump, click the canvas for mouse look, left-click to fire.
 **Controller:** left stick to move, right stick to look, A to jump, RT to fire. Controller look

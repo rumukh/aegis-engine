@@ -7,8 +7,8 @@
  * CLI gate reported a green summary covering the platformer alone.
  *
  * What stays here is everything that is about the *repository* rather than the playthrough:
- *  1. **Running the three specs** — the completing run, the coolant-pit lose run, and the wall
- *     collision probe.
+ *  1. **Running the five specs** — the completing run, the coolant-pit and purge lose runs, the
+ *     gantry checkpoint-reboot probe, and the wall collision probe.
  *  2. **Determinism** — the same scene + script + seed hashes identically across two independent
  *     runs and under `replay()`, against a pinned final hash **and** a pinned digest of the whole
  *     per-tick timeline. This matters most for `fps`: the run is dense with float math
@@ -35,7 +35,9 @@ import {
   SEED,
   TICKS,
   sectorBreach,
+  sectorBreachCheckpointReboot,
   sectorBreachPitDeath,
+  sectorBreachPurge,
   sectorBreachWallSlide,
   trajectoryDigest,
 } from '../src/sector-breach.gametest.js';
@@ -99,6 +101,12 @@ function commandsOf(script: string): string[] {
  * here because `CollisionGrid.cells` is consumed by `packages/render-three` (`adapters/fps.ts`),
  * so the shape is a cross-package contract and not this session's to change alone. Reported.
  *
+ * The four-sector expansion grew the grid from 11x21 to 21x91 cells and the run from 600 to
+ * 1,950 ticks. Measured alone on a 1,900-tick draft of the route (vitest, otherwise idle 16-core
+ * machine): **9.3 s** for this case — per-tick hashing has since become far cheaper than the
+ * figures above, so the larger world still costs less than the original measurements. The 120 s
+ * root remains the bound.
+ *
  * Re-derive rather than trust — and record what the machine was doing when you do:
  * `node node_modules/vitest/vitest.mjs run --reporter=json --outputFile=t.json`
  */
@@ -107,8 +115,16 @@ describe('Sector Breach', () => {
     await expectGameTest(sectorBreach);
   });
 
-  it('dies in the coolant pit when the jump is missed', async () => {
+  it('dies in the coolant pit when the jump is missed, after two suit reboots', async () => {
     await expectGameTest(sectorBreachPitDeath);
+  });
+
+  it('reboots the suit at the last checkpoint after a gantry fall', async () => {
+    await expectGameTest(sectorBreachCheckpointReboot);
+  });
+
+  it('kills a player who vents the reactor and does not extract', async () => {
+    await expectGameTest(sectorBreachPurge);
   });
 
   it('is stopped by walls and slides along them', async () => {

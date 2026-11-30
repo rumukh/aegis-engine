@@ -28,24 +28,39 @@ import {
 } from '@aegis/mode-fps';
 import { GAME_COMPONENTS } from './components.js';
 import {
+  CHECKPOINT_REACHED,
   DAMAGE_TAKEN,
-  DOOR_OPENED,
+  DOOR_EVENTS,
+  ENEMY_ALERTED,
   ENEMY_DAMAGED,
   ENEMY_KILLED,
   LEVEL_COMPLETED,
+  MISSION_DEBRIEF,
+  PICKUP_COLLECTED,
   PLAYER_DIED,
+  PLAYER_DOWNED,
+  REACTOR_PURGED,
+  RELAY_SHIELDED,
+  RELAY_VENTED,
+  SCORE_AWARDED,
   SECTOR_BREACH_SYSTEMS,
+  SECTOR_EVENTS,
 } from './systems.js';
 
 /**
  * Build the composed schedule: the FPS pipeline, then content's health/death resolution, then
  * the game's semantic systems. Ordering within each phase is still resolved by each system's
- * `after`/`before` — e.g. `game.grunt.ai` after `fps.integrate`, `game.death.map` after
- * `content.health.death`.
+ * `after`/`before` — e.g. `game.grunt.ai` after `fps.integrate`, `game.reboot` before
+ * `content.health.death`, `game.death.map` after it.
  */
 export function sectorBreachSchedule(): Schedule {
   return createSchedule().addAll(FPS_SYSTEMS).add(healthSystem).addAll(SECTOR_BREACH_SYSTEMS);
 }
+
+const door = { fields: { name: 'string' } } as const;
+const sector = {
+  fields: { sector: 'string', label: 'string', bonus: 'number', tick: 'number' },
+} as const;
 
 /** The Sector Breach plugin: FPS mode + game rules, ready for `runScene` / `defineGameTest`. */
 export const sectorBreachPlugin: ModePlugin = {
@@ -56,12 +71,40 @@ export const sectorBreachPlugin: ModePlugin = {
   events: () => ({
     ...FPS_EVENTS,
     ...HEALTH_EVENTS,
-    [DOOR_OPENED]: { fields: { name: 'string' } },
+    ...Object.fromEntries(DOOR_EVENTS.map((type) => [type, door])),
+    ...Object.fromEntries(SECTOR_EVENTS.map((type) => [type, sector])),
+    [ENEMY_ALERTED]: { fields: { name: 'string' } },
     [DAMAGE_TAKEN]: { fields: { amount: 'number', source: 'string', remaining: 'number' } },
-    [ENEMY_DAMAGED]: { fields: { name: 'string', amount: 'number', remaining: 'number' } },
+    [ENEMY_DAMAGED]: {
+      fields: { name: 'string', amount: 'number', remaining: 'number', critical: 'boolean' },
+    },
     [ENEMY_KILLED]: { fields: { name: 'string', tick: 'number' } },
+    [PLAYER_DOWNED]: { fields: { cause: 'string', reboots: 'number', tick: 'number' } },
     [PLAYER_DIED]: { fields: { cause: 'string', tick: 'number' } },
+    [SCORE_AWARDED]: { fields: { reason: 'string', amount: 'number', total: 'number' } },
+    [PICKUP_COLLECTED]: {
+      fields: { name: 'string', kind: { enum: ['core', 'med', 'overcharge'] }, amount: 'number' },
+    },
+    [CHECKPOINT_REACHED]: { fields: { name: 'string', label: 'string' } },
+    [RELAY_VENTED]: { fields: { name: 'string', vented: 'number', total: 'number' } },
+    [RELAY_SHIELDED]: { fields: { name: 'string' } },
+    [REACTOR_PURGED]: { fields: { tick: 'number', seconds: 'number' } },
     [LEVEL_COMPLETED]: { fields: { tick: 'number' } },
+    [MISSION_DEBRIEF]: {
+      fields: {
+        score: 'number',
+        rank: 'string',
+        seconds: 'number',
+        accuracy: 'number',
+        cores: 'number',
+        coresTotal: 'number',
+        downs: 'number',
+        timeBonus: 'number',
+        vitalityBonus: 'number',
+        accuracyBonus: 'number',
+        coreBonus: 'number',
+      },
+    },
   }),
   systems: () => sectorBreachSchedule(),
   init: (world) => initFloorplan(world),
