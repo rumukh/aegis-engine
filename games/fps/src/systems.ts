@@ -278,7 +278,7 @@ function nameOf(world: World, entity: Entity, fallback: string): string {
 }
 
 /** Add points, emit `score.awarded`, and flash a callout. */
-function award(world: World, tick: number, reason: string, amount: number, callout: string): void {
+function award(world: World, tick: number, reason: string, amount: number, label: string): void {
   const mission = missionOf(world);
   if (mission === undefined || amount <= 0) return;
   mission.score += amount;
@@ -287,10 +287,11 @@ function award(world: World, tick: number, reason: string, amount: number, callo
     amount,
     total: mission.score,
   });
-  callout_(mission, tick, `${callout}  +${amount}`);
+  callout(mission, tick, `${label}  +${amount}`);
 }
 
-function callout_(mission: MissionData, tick: number, text: string): void {
+/** Show `text` as the HUD callout for {@link CALLOUT_TICKS}. */
+function callout(mission: MissionData, tick: number, text: string): void {
   mission.subtitle = text;
   mission.subtitleUntil = tick + CALLOUT_TICKS;
 }
@@ -563,7 +564,7 @@ export const rebootSystem: System = {
       ai.alertRemaining = 0;
       if (ai.mode === 'alert') ai.mode = 'idle';
     }
-    callout_(
+    callout(
       mission,
       tick,
       mission.reboots === 0
@@ -683,7 +684,7 @@ export const relaySystem: System = {
       if (data.requires !== '' && !secured.has(data.requires)) {
         world.events.emit<RelayShieldedEvent>(RELAY_SHIELDED, { name: hit.data.target });
         if (mission !== undefined)
-          callout_(mission, tick, 'RELAY SHIELDED  -  DESTROY THE WARDEN FIRST');
+          callout(mission, tick, 'RELAY SHIELDED  -  DESTROY THE WARDEN FIRST');
         continue;
       }
       data.vented = true;
@@ -701,7 +702,7 @@ export const relaySystem: System = {
           tick,
           seconds: PURGE_TICKS / 60,
         });
-        callout_(mission, tick, 'REACTOR PURGE INITIATED  -  RUN FOR EXTRACTION');
+        callout(mission, tick, 'REACTOR PURGE INITIATED  -  RUN FOR EXTRACTION');
       }
     }
   },
@@ -783,7 +784,7 @@ export const pickupSystem: System = {
       if (item.kind === 'med') {
         const restored = min(item.amount, health.max - health.current);
         health.current += restored;
-        callout_(mission, tick, `MED KIT  +${restored} HEALTH`);
+        callout(mission, tick, `MED KIT  +${restored} HEALTH`);
       } else if (item.kind === 'core') {
         mission.cores += 1;
         award(world, tick, 'core', item.amount, `DATA CORE ${mission.cores}/${mission.coresTotal}`);
@@ -822,7 +823,7 @@ export const checkpointSystem: System = {
         name: nameOf(world, view.entity, 'checkpoint'),
         label: point.label,
       });
-      callout_(mission, tick, `CHECKPOINT  -  ${point.label}`);
+      callout(mission, tick, `CHECKPOINT  -  ${point.label}`);
     }
   },
 };
@@ -890,7 +891,7 @@ export const goalSystem: System = {
         accuracyBonus,
         coreBonus,
       });
-      callout_(mission, tick, `SECTOR 09 SECURED  -  RANK ${mission.rank}`);
+      callout(mission, tick, `SECTOR 09 SECURED  -  RANK ${mission.rank}`);
       mission.subtitleUntil = tick + 100000;
     });
   },
