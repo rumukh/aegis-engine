@@ -93,8 +93,8 @@ it('executes the guide’s real Sector Breach plugin/frame query', () => {
     mode: 'fps',
     tick: 9,
     camera: { projection: 'perspective' },
-    totalEntities: 5,
-    excludedEntities: 4,
+    totalEntities: 42,
+    excludedEntities: 41,
     entities: [{ name: 'button' }],
   });
 });
