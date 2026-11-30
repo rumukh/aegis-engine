@@ -1027,7 +1027,8 @@ function robot() {
     },
   ];
   m.animation('Shutdown', shutdown);
-  // Telegraph: the optic head lifts and the weapon arm comes up level while K-series acquire.
+  // Telegraph: the optic head lifts and the weapon arm comes up while K-series acquire; the arm
+  // rises in place so the pose stays inside the sentry's hit box.
   m.animation('Alert', [
     {
       node: head,
@@ -1044,8 +1045,8 @@ function robot() {
       path: 'translation',
       times: [0, 0.5],
       values: [
-        [0.31, 0.3, -0.05],
-        [0.31, 0.3, -0.05],
+        [0.31, 0.3, 0],
+        [0.31, 0.3, 0],
       ],
     },
   ]);
