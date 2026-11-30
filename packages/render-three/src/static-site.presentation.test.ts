@@ -20,7 +20,7 @@ import {
   staticImportMap,
   StaticGraphError,
 } from './static-site.js';
-import type { ExportOptions, StaticGame, StaticModule } from './static-site.js';
+import type { ExportOptions, ExternalGame, StaticGame, StaticModule } from './static-site.js';
 
 const workspace = resolve(`.aegis-static-presentation-${process.pid}`);
 const repoRoot = join(workspace, 'repo');
@@ -368,6 +368,78 @@ describe('static presentation assets', () => {
     expect(
       bootConfig(readFileSync(join(outDir, 'play', 'demo', 'boot.js'), 'utf8')).presentation,
     ).toBeUndefined();
+  });
+});
+
+describe('games published elsewhere', () => {
+  const coverFile = join(workspace, 'covers', 'pearls.webp');
+  const external = (overrides: Partial<ExternalGame> = {}): ExternalGame => ({
+    id: 'pearls',
+    title: 'Perlové moře',
+    lang: 'cs',
+    blurb: 'Dive.',
+    url: 'https://games.example.test/pearls/',
+    source: 'https://code.example.test/owner/pearls',
+    cover: { file: coverFile, provenance },
+    ...overrides,
+  });
+  const path = 'external/pearls/pearls.webp';
+  beforeEach(() => write(coverFile, 'RIFF0000WEBPVP8 cover bytes'));
+
+  it('ships only a cover, inventoried and rights-checked like runtime media', () => {
+    const sha256 = createHash('sha256').update(readFileSync(coverFile)).digest('hex');
+    const result = exportStaticSite({ ...options(), externalGames: [external()] });
+    expect(readFileSync(join(outDir, ...path.split('/')))).toEqual(readFileSync(coverFile));
+    expect(result.files.filter((file) => file.includes('pearls'))).toEqual([path]);
+    const entry = { gameId: 'pearls', path, bytes: 27, sha256, provenance };
+    expect(result.assets).toContainEqual({ ...entry, commercial: 'unreviewed' });
+    const receipt = JSON.parse(readFileSync(join(outDir, 'release.json'), 'utf8'));
+    expect(receipt.assets).toContainEqual({ ...entry, commercial: 'unreviewed' });
+    expect(JSON.stringify(receipt)).not.toContain(workspace);
+    const landing = readFileSync(join(outDir, 'index.html'), 'utf8');
+    expect(landing).toContain(`src="${path}"`);
+    expect(landing).toContain('href="https://games.example.test/pearls/"');
+    expect(readFileSync(join(outDir, '404.html'), 'utf8')).toBe(landing);
+
+    const plain = game({ presentation: undefined });
+    const commercial = (cover: ExternalGame) =>
+      exportStaticSite({ ...options([plain]), externalGames: [cover], release: 'commercial' });
+    expect(() => commercial(external())).toThrow(/pearls\/pearls\.webp is unreviewed/);
+    const review = {
+      path: 'pearls.webp',
+      sha256,
+      commercial: 'cleared' as const,
+      reviewer: 'Fixture owner',
+      evidence: 'Grant for these cover bytes.',
+    };
+    const cleared = external({ rights: { aegis: 'asset-rights/1', files: [review] } });
+    expect(commercial(cleared).assets).toEqual([
+      { ...entry, commercial: 'cleared', reviewer: review.reviewer, evidence: review.evidence },
+    ]);
+    const restricted = external({
+      ...cleared,
+      cover: { file: coverFile, provenance: { ...provenance, commercialUse: 'restricted' } },
+    });
+    expect(() => commercial(restricted)).toThrow(/pearls\/pearls\.webp is restricted/);
+  });
+
+  it('refuses an unsafe entry before replacing the previous export', () => {
+    sentinel();
+    const cases: [ExternalGame, RegExp | typeof StaticGraphError][] = [
+      [external({ url: 'javascript:alert(1)' }), /canonical https/],
+      [external({ source: 'http://code.example.test/owner/pearls' }), /canonical https/],
+      [external({ id: 'DEMO' }), StaticGraphError],
+      [external({ cover: { file: 'covers/pearls.webp', provenance } }), /not an absolute path/],
+      [external({ cover: { file: join(workspace, 'x.svg'), provenance } }), /AVIF, JPEG/],
+      [external({ cover: { file: join(workspace, 'none.webp'), provenance } }), /cannot be read/],
+      [
+        external({ cover: { file: coverFile, provenance: { ...provenance, source: ' ' } } }),
+        /no author, license and source provenance/,
+      ],
+    ];
+    for (const [entry, error] of cases)
+      expect(() => exportStaticSite({ ...options(), externalGames: [entry] })).toThrow(error);
+    expect(readFileSync(join(outDir, 'keep.txt'), 'utf8')).toBe('previous working site');
   });
 });
 

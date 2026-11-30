@@ -23,11 +23,36 @@ export interface CatalogGame {
   coverUrl?: string;
 }
 
+/** A game built with Aegis but published on its own site. The catalogue links out to it. */
+export interface CatalogExternalGame {
+  id: string;
+  /** The title as the game itself spells it. */
+  title: string;
+  /** BCP 47 language of `title` when it isn't English, e.g. `"cs"`. */
+  lang?: string;
+  /** An English rendering of a non-English title. */
+  subtitle?: string;
+  /** Short genre or audience line above the title. */
+  eyebrow?: string;
+  /** The languages it can be played in, default first, e.g. `["Russian", "English"]`. */
+  languages?: readonly string[];
+  blurb: string;
+  /** Where it is played: an absolute, canonical `https:` URL. */
+  url: string;
+  /** Its source: an absolute, canonical `https:` URL. */
+  source?: string;
+  /** `#rrggbb`. */
+  accent?: string;
+  coverUrl?: string;
+}
+
 export interface CatalogBodyOptions {
   releaseLabel?: string;
   games: readonly CatalogGame[];
   gameHref(id: string): string;
   staticSite: boolean;
+  /** Linked after the playable games. Their links leave the site; `a.card` stays playable-here. */
+  externalGames?: readonly CatalogExternalGame[];
 }
 
 const MODE_LABELS: Readonly<Record<GameMode, string>> = {
@@ -59,9 +84,43 @@ function localUrl(value: string): string {
   return escape(path);
 }
 
-function accent(manifest?: PresentationManifest): string {
-  const color = manifest?.ui?.accent;
+/** An outbound link: absolute, `https:`, credential-free and already in canonical form. */
+function externalUrl(value: string): string {
+  let url: URL | undefined;
+  try {
+    url = new URL(value);
+  } catch {
+    url = undefined;
+  }
+  if (
+    url === undefined ||
+    url.protocol !== 'https:' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.href !== value
+  )
+    throw new Error('Page chrome requires an absolute, canonical https link for an external game.');
+  return escape(url.href);
+}
+
+function languageTag(value: string): string {
+  if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/.test(value))
+    throw new Error('Page chrome requires a BCP 47 language tag such as "cs".');
+  return value;
+}
+
+function accentStyle(color: string | undefined): string {
   return color !== undefined && /^#[0-9a-f]{6}$/i.test(color) ? ` style="--accent: ${color}"` : '';
+}
+
+function accent(manifest?: PresentationManifest): string {
+  return accentStyle(manifest?.ui?.accent);
+}
+
+function coverImage(coverUrl: string | undefined): string {
+  return coverUrl === undefined
+    ? '<span class="cover-mark" aria-hidden="true"></span>'
+    : `<img src="${localUrl(coverUrl)}" alt="" width="960" height="540" loading="lazy" decoding="async" />`;
 }
 
 /** Browser-neutral styles shared by dev and static documents; no external font or asset loads. */
@@ -234,6 +293,19 @@ export const PAGE_STYLE = `
   .card-keys { margin: 1.2rem 0; color: var(--dim); font-size: .71rem; line-height: 1.7; }
   .card-cta { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: .8rem; border-top: 1px solid var(--edge); color: var(--accent); font-size: .82rem; font-weight: 600; }
   .catalog-footer { margin-top: 2.5rem; color: var(--dim); font-size: .75rem; }
+  .external-games { margin-top: clamp(3rem, 7vw, 4.5rem); }
+  .section-header { max-width: 42rem; margin-bottom: 1.6rem; }
+  .section-header h2 { margin: .5rem 0 .8rem; font-size: clamp(1.7rem, 3.4vw, 2.4rem); line-height: 1.1; letter-spacing: -.035em; font-weight: 650; }
+  .external-card { flex-direction: column; border: 1px solid var(--edge); border-radius: 1rem; overflow: hidden; background: var(--surface); transition: border-color 160ms ease, transform 160ms ease; }
+  .external-card:hover, .external-card:focus-within { border-color: var(--accent); transform: translateY(-3px); }
+  .external-card a:focus-visible { outline-offset: -3px; }
+  .external-play { flex: 1; display: flex; flex-direction: column; text-decoration: none; }
+  .external-card h3 { margin: .3rem 0 .15rem; font-size: 1.4rem; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; }
+  .card-subtitle { margin: 0 0 .6rem; color: var(--ink); font-size: .8rem; opacity: .85; }
+  .external-card .card-blurb { margin-bottom: 1.2rem; }
+  .card-source { display: flex; align-items: baseline; gap: .6rem; padding: .75rem 1.2rem; border-top: 1px solid var(--edge); color: var(--dim); font-size: .75rem; text-decoration: none; }
+  .card-source:hover { color: var(--ink); }
+  .card-source-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 900px) {
     #hud { width: min(22rem, 46vw); }
     .session-controls { max-width: 21rem; }
@@ -274,7 +346,7 @@ export const PAGE_STYLE = `
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
-    .card:hover { transform: none; }
+    .card:hover, .external-card:hover, .external-card:focus-within { transform: none; }
   }
   [data-layout="tactical"] #hud { padding: .6rem .8rem; width: min(19rem, 58vw); }
   [data-layout="tactical"] #hud h1 { font-size: 1rem; margin: .2rem 0; }
@@ -409,14 +481,10 @@ export function renderCatalogBody(options: CatalogBodyOptions): string {
   const cards = options.games
     .map((game, index) => {
       const { manifest } = game;
-      const cover =
-        game.coverUrl === undefined
-          ? '<span class="cover-mark" aria-hidden="true"></span>'
-          : `<img src="${localUrl(game.coverUrl)}" alt="" width="960" height="540" loading="lazy" decoding="async" />`;
       const keys = game.bindings.help.map((line) => escape(line.keys)).join(' &nbsp;·&nbsp; ');
       return `      <article class="game-card" data-mode="${escape(game.mode)}"${accent(manifest)}>
         <a class="card" href="${localUrl(options.gameHref(game.id))}" aria-labelledby="game-${index}-title">
-          <div class="card-cover">${cover}<span class="card-mode">${escape(MODE_LABELS[game.mode])}</span></div>
+          <div class="card-cover">${coverImage(game.coverUrl)}<span class="card-mode">${escape(MODE_LABELS[game.mode])}</span></div>
           <div class="card-body"><p class="eyebrow">${escape(manifest?.ui?.eyebrow ?? MODE_LABELS[game.mode])}</p><h2 id="game-${index}-title">${escape(game.title)}</h2><p class="card-blurb">${escape(game.blurb)}</p>
             <p class="card-keys">${keys}</p><span class="card-cta">Play game <span aria-hidden="true">↗</span></span>
           </div>
@@ -428,7 +496,62 @@ export function renderCatalogBody(options: CatalogBodyOptions): string {
     <header class="catalog-header"><p class="brand">Aegis</p><p class="eyebrow">Game collection</p><h1>Pick a world.<br />Make your move.</h1><p class="lede">Short, playable games. Choose a game below, then use a keyboard and mouse or a standard-mapped controller to find your way through.</p><p class="catalog-note">${options.staticSite ? 'Simulation runs in your browser.' : 'Live simulation · development preview'}</p></header>
     <section class="game-grid" aria-label="Games">
 ${cards || '      <p class="lede">No games are configured yet.</p>'}
-    </section>
+    </section>${renderExternalGames(options.externalGames ?? [])}
     <footer class="catalog-footer">${options.releaseLabel ? escape(options.releaseLabel) : 'Play first. Open the in-game diagnostics when you want to look under the hood.'}</footer>
   </main>`;
+}
+
+/** Host and path of a validated outbound link, for display. */
+function displayUrl(value: string): string {
+  const url = new URL(value);
+  return url.host + url.pathname.replace(/\/$/, '');
+}
+
+/** "A", "A or B", "A, B or C". */
+function alternatives(items: readonly string[]): string {
+  const last = items[items.length - 1] ?? '';
+  return items.length < 2 ? last : `${items.slice(0, -1).join(', ')} or ${last}`;
+}
+
+/**
+ * Games published on their own sites, after the playable ones. Nothing when there are none.
+ * Their covers carry no label: key art is busy at every corner, so the language goes in the link.
+ */
+function renderExternalGames(games: readonly CatalogExternalGame[]): string {
+  if (games.length === 0) return '';
+  const cards = games
+    .map((game, index) => {
+      const id = `external-${index}`;
+      const labelledBy = game.subtitle === undefined ? `${id}-title` : `${id}-title ${id}-subtitle`;
+      const lang = game.lang === undefined ? '' : ` lang="${languageTag(game.lang)}"`;
+      const play = game.languages?.length
+        ? `Play in ${alternatives(game.languages)}`
+        : 'Play on its own site';
+      const eyebrow =
+        game.eyebrow === undefined ? '' : `<p class="eyebrow">${escape(game.eyebrow)}</p>`;
+      const subtitle =
+        game.subtitle === undefined
+          ? ''
+          : `<p class="card-subtitle" id="${id}-subtitle">${escape(game.subtitle)}</p>`;
+      const source =
+        game.source === undefined
+          ? ''
+          : `\n        <a class="card-source" href="${externalUrl(game.source)}"><span>Source</span> <span class="card-source-path">${escape(displayUrl(game.source))}</span> <span aria-hidden="true">↗</span></a>`;
+      return `      <article class="game-card external-card"${accentStyle(game.accent)}>
+        <a class="external-play" href="${externalUrl(game.url)}" aria-labelledby="${labelledBy} ${id}-cta">
+          <div class="card-cover">${coverImage(game.coverUrl)}</div>
+          <div class="card-body">${eyebrow}<h3 id="${id}-title"${lang}>${escape(game.title)}</h3>${subtitle}<p class="card-blurb">${escape(game.blurb)}</p>
+            <span class="card-cta" id="${id}-cta">${escape(play)} <span aria-hidden="true">↗</span></span>
+          </div>
+        </a>${source}
+      </article>`;
+    })
+    .join('\n');
+  return `
+    <section class="external-games" aria-labelledby="external-games-title">
+      <header class="section-header"><p class="eyebrow">Built with Aegis</p><h2 id="external-games-title">More games</h2><p class="lede">Standalone games made with the Aegis engine. Each is developed in its own repository and plays on its own site.</p></header>
+      <div class="game-grid">
+${cards}
+      </div>
+    </section>`;
 }

@@ -1,6 +1,6 @@
 # Distributing a mode-based game
 
-`aegis play` and `aegis export` take a **game directory or its `aegis.json`**, defaulting to the current directory. They don't import the demo catalogue. `npm run play` and `npm run build:site` at the engine root still serve/export the four-game collection at `play/platformer/`, `play/iso/`, `play/fps/` and `play/horror/`.
+`aegis play` and `aegis export` take a **game directory or its `aegis.json`**, defaulting to the current directory. They don't import the demo catalogue. `npm run play` and `npm run build:site` at the engine root still serve/export the four-game collection at `play/platformer/`, `play/iso/`, `play/fps/` and `play/horror/`; the exported collection also links to the games built with Aegis that [`poc/external-games.mjs`](../../poc/external-games.mjs) lists, which play on their own sites.
 
 ## From an empty directory
 
@@ -50,11 +50,11 @@ An installation of the built `@aegis/cli` and its runtime dependencies works wit
 
 ## Release preflight: media, not legal clearance
 
-Ordinary exports default to `--release evaluation`. The catalogue and `release.json` identify the build as such. **Evaluation does not imply permission to distribute commercially.** Every build still validates the assets and copies their checked bytes. The scope of the commercial gate is the files shipped by the presentation system; it does not audit code, third-party software licenses, or settle ownership.
+Ordinary exports default to `--release evaluation`. The catalogue and `release.json` identify the build as such. **Evaluation does not imply permission to distribute commercially.** Every build still validates the assets and copies their checked bytes. The scope of the commercial gate is the files shipped by the presentation system, plus the cover images of games the catalogue links to elsewhere (`externalGames`); it does not audit code, third-party software licenses, or settle ownership.
 
-1. Export for evaluation. Read `release.json`: it records every runtime file's game, output path, SHA-256, provenance and commercial status. Review the complete list, including an external texture or `.bin` that exists **only** as a glTF dependency. Unreferenced files in the author's directory do not ship.
+1. Export for evaluation. Read `release.json`: it records every shipped media file's game, output path, SHA-256, provenance and commercial status. Review the complete list, including an external texture or `.bin` that exists **only** as a glTF dependency. Unreferenced files in the author's directory do not ship.
 2. The release owner checks the source grant, models/textures/audio and any embedded media, generation/tool restrictions, permitted uses and required notices. An engine license, tool license, import receipt, visual approval or parent model's review is **not** a commercial grant.
-3. Put the decisions in version-controlled `asset-rights/1` JSON and point the game's `rights` field to it. Each entry needs its exact **asset-root-relative path** (remove `assets/<id>/` from the inventory path), SHA-256, `commercial` decision (`cleared` or `restricted`), a named reviewer and a public evidence reference. These last fields are copied into the public report; do not include private contract text. A digest covers embedded bytes; every separate dependency needs its own row.
+3. Put the decisions in version-controlled `asset-rights/1` JSON and point the game's `rights` field to it. Each entry needs its exact **asset-root-relative path** (remove `assets/<id>/` from the inventory path; for an external game's cover, its file name in that entry's `rights`), SHA-256, `commercial` decision (`cleared` or `restricted`), a named reviewer and a public evidence reference. These last fields are copied into the public report; do not include private contract text. A digest covers embedded bytes; every separate dependency needs its own row.
 
    ```json
    {
@@ -73,7 +73,7 @@ Ordinary exports default to `--release evaluation`. The catalogue and `release.j
 
 4. Run `aegis export . --release commercial` (collection: `npm run build:site -- --release commercial`). Missing reviews are `unreviewed`, a hash mismatch is `changed`, and `restricted` blocks regardless of other files' decisions. Use `"commercialUse": "restricted"` in an asset's `provenance` to preserve a known upstream limitation through import and presentation. This veto wins even over a positive review of the same bytes; no provenance field grants permission. The failure identifies the game, path, provenance and remedy; no previous export is replaced. Editing the output receipt does not grant rights on a later build. Resolve the underlying issue and re-review before claiming clearance.
 
-The [Cable Warden approval](../../games/horror/assets/source/trellis-monster/approval.json) retains research/evaluation-only licensing. Its [import receipt](../../games/horror/assets/imported/responder-trellis/import.json) and [release record](../../games/horror/assets/asset-rights.json) identify the actual `imported/responder-trellis/model/responder.glb` in the collection, not an alternate generated model. The full evaluation build succeeds; a commercial export of the current collection must fail.
+The [Cable Warden approval](../../games/horror/assets/source/trellis-monster/approval.json) retains research/evaluation-only licensing. Its [import receipt](../../games/horror/assets/imported/responder-trellis/import.json) and [release record](../../games/horror/assets/asset-rights.json) identify the actual `imported/responder-trellis/model/responder.glb` in the collection, not an alternate generated model. The Korovany II cover is likewise `restricted`: it shows TRELLIS-reconstructed characters for which that game claims no commercial clearance. The full evaluation build succeeds; a commercial export of the current collection must fail.
 
 ## Acceptance for the browser reviewer
 

@@ -3,7 +3,7 @@ import type { GameMode } from '@aegis/core';
 import { BINDINGS, SESSION_CONTROLS, CONTROLLER_SESSION_CONTROLS } from './bindings.js';
 import type { PresentationManifest } from './presentation/schema.js';
 import { PAGE_STYLE, renderCatalogBody, renderGameChrome } from './page-chrome.js';
-import type { CatalogGame, GameChromeOptions } from './page-chrome.js';
+import type { CatalogExternalGame, CatalogGame, GameChromeOptions } from './page-chrome.js';
 
 const GAME: GameChromeOptions = {
   title: 'The Long Way Home',
@@ -30,6 +30,19 @@ const CATALOG_GAME: CatalogGame = {
   blurb: 'A short journey through a forgotten station.',
   mode: GAME.mode,
   bindings: GAME.bindings,
+};
+const EXTERNAL_GAME: CatalogExternalGame = {
+  id: 'pearls',
+  title: 'Perlové moře',
+  lang: 'cs',
+  subtitle: 'Pearl Sea',
+  eyebrow: 'Language adventure',
+  languages: ['Czech'],
+  blurb: 'Dive & <spell>.',
+  url: 'https://games.example.test/pearls/',
+  source: 'https://code.example.test/owner/pearls',
+  accent: '#1aa6b7',
+  coverUrl: 'external/pearls/cover.webp',
 };
 
 describe('shared play-page body', () => {
@@ -336,7 +349,70 @@ describe('shared catalog body', () => {
     const body = renderCatalogBody({ games: [], gameHref, staticSite: true });
     expect(body).toContain('No games are configured yet.');
     expect(body).not.toContain('class="card"');
+    expect(body).not.toContain('external-games');
     expect(gameHref).not.toHaveBeenCalled();
+  });
+
+  it('links games published elsewhere after the playable ones, never as playable cards', () => {
+    const body = renderCatalogBody({
+      games: [CATALOG_GAME],
+      gameHref: (id) => `play/${id}/`,
+      staticSite: true,
+      externalGames: [
+        EXTERNAL_GAME,
+        { ...EXTERNAL_GAME, id: 'plain', subtitle: undefined, languages: undefined },
+        { ...EXTERNAL_GAME, id: 'pair', languages: ['Russian', 'English'] },
+      ],
+    });
+    expect(body.indexOf('aria-label="Games"')).toBeLessThan(body.indexOf('More games'));
+    expect(body.match(/<a class="card"/g)).toHaveLength(1);
+    expect(body).toContain(
+      '<a class="external-play" href="https://games.example.test/pearls/" aria-labelledby="external-0-title external-0-subtitle external-0-cta">',
+    );
+    expect(body).toContain('aria-labelledby="external-1-title external-1-cta">');
+    expect(body).toContain('<span class="card-cta" id="external-0-cta">Play in Czech <span');
+    expect(body).toContain('id="external-1-cta">Play on its own site <span');
+    expect(body).toContain('id="external-2-cta">Play in Russian or English <span');
+    expect(body).toContain('<h3 id="external-0-title" lang="cs">Perlové moře</h3>');
+    expect(body).toContain('<p class="card-subtitle" id="external-0-subtitle">Pearl Sea</p>');
+    expect(body).toContain('Dive &amp; &lt;spell&gt;.');
+    expect(body).toContain('src="external/pearls/cover.webp"');
+    expect(body).toContain('style="--accent: #1aa6b7"');
+    expect(body).toContain(
+      'href="https://code.example.test/owner/pearls"><span>Source</span> <span class="card-source-path">code.example.test/owner/pearls</span>',
+    );
+  });
+
+  it.each([
+    'http://games.example.test/',
+    'javascript:alert(1)',
+    '//games.example.test/',
+    'play/pearls/',
+    'https://user:secret@games.example.test/',
+    ' https://games.example.test/',
+    'https://games.example.test/a b',
+    'HTTPS://GAMES.EXAMPLE.TEST/',
+  ])('refuses an external link that is not a canonical https URL: %s', (url) => {
+    const render = (game: CatalogExternalGame) =>
+      renderCatalogBody({
+        games: [],
+        gameHref: () => './',
+        staticSite: true,
+        externalGames: [game],
+      });
+    expect(() => render({ ...EXTERNAL_GAME, url })).toThrow('canonical https');
+    expect(() => render({ ...EXTERNAL_GAME, source: url })).toThrow('canonical https');
+  });
+
+  it('refuses a title language that is not a language tag', () => {
+    expect(() =>
+      renderCatalogBody({
+        games: [],
+        gameHref: () => './',
+        staticSite: true,
+        externalGames: [{ ...EXTERNAL_GAME, lang: 'cs" onmouseover="x' }],
+      }),
+    ).toThrow('BCP 47');
   });
 });
 
