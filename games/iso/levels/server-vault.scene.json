@@ -19,64 +19,1102 @@
         "#..........#",
         "############"
       ]
+    },
+    "vault.decks": {
+      "decks": [
+        {
+          "title": "Intake",
+          "briefing": "One clockwork sentinel walks the only corridor. Authorize the key console, unseal the shutter and ride the lift down."
+        },
+        {
+          "title": "Cold Aisles",
+          "briefing": "Two sentinels sweep the rack aisles on crossing loops. The console sits at the far end; the lift is sealed beside the arrival bay.",
+          "upgrade": {
+            "label": "Reinforced plating: +15 max integrity",
+            "maxHealth": 15
+          },
+          "spawn": {
+            "x": 1,
+            "y": 5
+          },
+          "walls": [
+            "############",
+            "#..........#",
+            "##.###.###.#",
+            "#..###.###.#",
+            "##.........#",
+            "#..###.###.#",
+            "#.####.###.#",
+            "#.#........#",
+            "############"
+          ],
+          "entities": [
+            {
+              "id": "aisle-west",
+              "tags": [
+                "Guard",
+                "Patrol"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 2,
+                  "cellY": 1,
+                  "progress": 0
+                },
+                "IsoActor": {
+                  "speed": 4,
+                  "moveMode": "realtime"
+                },
+                "Health": {
+                  "current": 30,
+                  "max": 30
+                },
+                "Attacker": {
+                  "rangeCells": 3,
+                  "damage": 5,
+                  "cooldownTicks": 36,
+                  "cooldownRemaining": 0
+                },
+                "PatrolRoute": {
+                  "waypoints": [
+                    {
+                      "x": 2,
+                      "y": 1
+                    },
+                    {
+                      "x": 6,
+                      "y": 1
+                    },
+                    {
+                      "x": 6,
+                      "y": 4
+                    },
+                    {
+                      "x": 2,
+                      "y": 4
+                    }
+                  ],
+                  "cellTicks": 22,
+                  "offsetTicks": 0,
+                  "mode": "loop"
+                },
+                "Sentry": {
+                  "detect": 3,
+                  "bounty": 300,
+                  "unlocks": "",
+                  "boss": false
+                }
+              }
+            },
+            {
+              "id": "aisle-east",
+              "tags": [
+                "Guard",
+                "Patrol"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 6,
+                  "cellY": 4,
+                  "progress": 0
+                },
+                "IsoActor": {
+                  "speed": 4,
+                  "moveMode": "realtime"
+                },
+                "Health": {
+                  "current": 30,
+                  "max": 30
+                },
+                "Attacker": {
+                  "rangeCells": 3,
+                  "damage": 5,
+                  "cooldownTicks": 36,
+                  "cooldownRemaining": 0
+                },
+                "PatrolRoute": {
+                  "waypoints": [
+                    {
+                      "x": 6,
+                      "y": 4
+                    },
+                    {
+                      "x": 10,
+                      "y": 4
+                    },
+                    {
+                      "x": 10,
+                      "y": 7
+                    },
+                    {
+                      "x": 6,
+                      "y": 7
+                    }
+                  ],
+                  "cellTicks": 18,
+                  "offsetTicks": 0,
+                  "mode": "loop"
+                },
+                "Sentry": {
+                  "detect": 3,
+                  "bounty": 300,
+                  "unlocks": "",
+                  "boss": false
+                }
+              }
+            },
+            {
+              "id": "aisles-door",
+              "tags": [
+                "Blocking"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 1,
+                  "cellY": 6,
+                  "progress": 0
+                },
+                "SealedDoor": {
+                  "locks": 1
+                }
+              }
+            },
+            {
+              "id": "aisles-console",
+              "components": {
+                "Trigger": {
+                  "kind": "switch",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  },
+                  "data": {
+                    "door": "aisles-door"
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 9,
+                    "y": 7,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "aisles-lift",
+              "components": {
+                "Trigger": {
+                  "kind": "lift",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 1,
+                    "y": 7,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "aisles-cache-north",
+              "components": {
+                "Trigger": {
+                  "kind": "cache",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 10,
+                    "y": 1,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "aisles-cache-west",
+              "components": {
+                "Trigger": {
+                  "kind": "cache",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 1,
+                    "y": 3,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "aisles-dock",
+              "components": {
+                "Trigger": {
+                  "kind": "repair",
+                  "shape": "box",
+                  "once": false,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 3,
+                    "y": 7,
+                    "z": 0
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "title": "Turret Gallery",
+          "briefing": "A bastion turret out-ranges your emitter from the middle of the hall. Use the pillars, key both consoles and reach the lift.",
+          "upgrade": {
+            "label": "Overclocked emitter: fires every 24 ticks",
+            "cooldownTicks": 24
+          },
+          "spawn": {
+            "x": 1,
+            "y": 7
+          },
+          "walls": [
+            "############",
+            "#.#....#...#",
+            "#.#.##...#.#",
+            "#....#.#...#",
+            "#.##.....#.#",
+            "#....#.#...#",
+            "#.#.##...#.#",
+            "#......#...#",
+            "############"
+          ],
+          "entities": [
+            {
+              "id": "gallery-turret",
+              "tags": [
+                "Guard"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 7,
+                  "cellY": 4,
+                  "progress": 0
+                },
+                "Health": {
+                  "current": 40,
+                  "max": 40
+                },
+                "Attacker": {
+                  "rangeCells": 4,
+                  "damage": 6,
+                  "cooldownTicks": 45,
+                  "cooldownRemaining": 0
+                },
+                "Sentry": {
+                  "detect": 4,
+                  "bounty": 600,
+                  "unlocks": "",
+                  "boss": false
+                }
+              }
+            },
+            {
+              "id": "gallery-sentinel",
+              "tags": [
+                "Guard",
+                "Patrol"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 1,
+                  "cellY": 3,
+                  "progress": 0
+                },
+                "IsoActor": {
+                  "speed": 4,
+                  "moveMode": "realtime"
+                },
+                "Health": {
+                  "current": 30,
+                  "max": 30
+                },
+                "Attacker": {
+                  "rangeCells": 3,
+                  "damage": 5,
+                  "cooldownTicks": 36,
+                  "cooldownRemaining": 0
+                },
+                "PatrolRoute": {
+                  "waypoints": [
+                    {
+                      "x": 1,
+                      "y": 3
+                    },
+                    {
+                      "x": 4,
+                      "y": 3
+                    },
+                    {
+                      "x": 4,
+                      "y": 5
+                    },
+                    {
+                      "x": 1,
+                      "y": 5
+                    }
+                  ],
+                  "cellTicks": 26,
+                  "offsetTicks": 0,
+                  "mode": "loop"
+                },
+                "Sentry": {
+                  "detect": 3,
+                  "bounty": 300,
+                  "unlocks": "",
+                  "boss": false
+                }
+              }
+            },
+            {
+              "id": "gallery-door",
+              "tags": [
+                "Blocking"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 1,
+                  "cellY": 2,
+                  "progress": 0
+                },
+                "SealedDoor": {
+                  "locks": 2
+                }
+              }
+            },
+            {
+              "id": "gallery-console-north",
+              "components": {
+                "Trigger": {
+                  "kind": "switch",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  },
+                  "data": {
+                    "door": "gallery-door"
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 10,
+                    "y": 1,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "gallery-console-south",
+              "components": {
+                "Trigger": {
+                  "kind": "switch",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  },
+                  "data": {
+                    "door": "gallery-door"
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 10,
+                    "y": 7,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "gallery-lift",
+              "components": {
+                "Trigger": {
+                  "kind": "lift",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 1,
+                    "y": 1,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "gallery-cache-north",
+              "components": {
+                "Trigger": {
+                  "kind": "cache",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 3,
+                    "y": 1,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "gallery-cache-hall",
+              "components": {
+                "Trigger": {
+                  "kind": "cache",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 6,
+                    "y": 6,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "gallery-dock",
+              "components": {
+                "Trigger": {
+                  "kind": "repair",
+                  "shape": "box",
+                  "once": false,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 10,
+                    "y": 4,
+                    "z": 0
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "title": "Core Vault",
+          "briefing": "The shielded Warden guards the vault core. Overload both pylons, break the Warden, download the core and survive the lockdown to the uplink.",
+          "upgrade": {
+            "label": "Penetrator rounds: 15 damage per shot",
+            "damage": 15
+          },
+          "spawn": {
+            "x": 1,
+            "y": 7
+          },
+          "walls": [
+            "############",
+            "#...#......#",
+            "#.#...##.#.#",
+            "#.#.#....###",
+            "#...#......#",
+            "#.#.#....###",
+            "#.#...##.#.#",
+            "#..........#",
+            "############"
+          ],
+          "entities": [
+            {
+              "id": "warden",
+              "tags": [
+                "Guard",
+                "Patrol",
+                "Shielded"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 5,
+                  "cellY": 3,
+                  "progress": 0
+                },
+                "IsoActor": {
+                  "speed": 3,
+                  "moveMode": "realtime"
+                },
+                "Health": {
+                  "current": 90,
+                  "max": 90
+                },
+                "Attacker": {
+                  "rangeCells": 3,
+                  "damage": 6,
+                  "cooldownTicks": 40,
+                  "cooldownRemaining": 0
+                },
+                "PatrolRoute": {
+                  "waypoints": [
+                    {
+                      "x": 5,
+                      "y": 3
+                    },
+                    {
+                      "x": 8,
+                      "y": 3
+                    },
+                    {
+                      "x": 8,
+                      "y": 5
+                    },
+                    {
+                      "x": 5,
+                      "y": 5
+                    }
+                  ],
+                  "cellTicks": 24,
+                  "offsetTicks": 0,
+                  "mode": "loop"
+                },
+                "Sentry": {
+                  "detect": 3,
+                  "bounty": 1500,
+                  "unlocks": "core-cage",
+                  "boss": true
+                }
+              }
+            },
+            {
+              "id": "reserve-north",
+              "tags": [
+                "Guard",
+                "Dormant"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 9,
+                  "cellY": 1,
+                  "progress": 0
+                },
+                "IsoActor": {
+                  "speed": 3.5,
+                  "moveMode": "realtime"
+                },
+                "Health": {
+                  "current": 20,
+                  "max": 20
+                },
+                "Attacker": {
+                  "rangeCells": 3,
+                  "damage": 4,
+                  "cooldownTicks": 36,
+                  "cooldownRemaining": 0
+                },
+                "Sentry": {
+                  "detect": 3,
+                  "bounty": 300,
+                  "unlocks": "",
+                  "boss": false
+                }
+              }
+            },
+            {
+              "id": "reserve-south",
+              "tags": [
+                "Guard",
+                "Dormant"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 8,
+                  "cellY": 7,
+                  "progress": 0
+                },
+                "IsoActor": {
+                  "speed": 3.5,
+                  "moveMode": "realtime"
+                },
+                "Health": {
+                  "current": 20,
+                  "max": 20
+                },
+                "Attacker": {
+                  "rangeCells": 3,
+                  "damage": 4,
+                  "cooldownTicks": 36,
+                  "cooldownRemaining": 0
+                },
+                "Sentry": {
+                  "detect": 3,
+                  "bounty": 300,
+                  "unlocks": "",
+                  "boss": false
+                }
+              }
+            },
+            {
+              "id": "core-cage",
+              "tags": [
+                "Blocking"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 9,
+                  "cellY": 4,
+                  "progress": 0
+                },
+                "SealedDoor": {
+                  "locks": 1
+                }
+              }
+            },
+            {
+              "id": "uplink-door",
+              "tags": [
+                "Blocking"
+              ],
+              "components": {
+                "GridPosition": {
+                  "cellX": 9,
+                  "cellY": 7,
+                  "progress": 0
+                },
+                "SealedDoor": {
+                  "locks": 1
+                }
+              }
+            },
+            {
+              "id": "pylon-west",
+              "components": {
+                "Trigger": {
+                  "kind": "pylon",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 1,
+                    "y": 1,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "pylon-east",
+              "components": {
+                "Trigger": {
+                  "kind": "pylon",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 10,
+                    "y": 1,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "vault-core",
+              "components": {
+                "Trigger": {
+                  "kind": "core",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  },
+                  "data": {
+                    "door": "uplink-door"
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 10,
+                    "y": 4,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "vault-uplink",
+              "components": {
+                "Trigger": {
+                  "kind": "exit",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 10,
+                    "y": 7,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "core-cache-north",
+              "components": {
+                "Trigger": {
+                  "kind": "cache",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 6,
+                    "y": 1,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "core-cache-west",
+              "components": {
+                "Trigger": {
+                  "kind": "cache",
+                  "shape": "box",
+                  "once": true,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 3,
+                    "y": 5,
+                    "z": 0
+                  }
+                }
+              }
+            },
+            {
+              "id": "core-dock",
+              "components": {
+                "Trigger": {
+                  "kind": "repair",
+                  "shape": "box",
+                  "once": false,
+                  "half": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "z": 0.5
+                  }
+                },
+                "Transform": {
+                  "position": {
+                    "x": 5,
+                    "y": 7,
+                    "z": 0
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
     }
   },
   "entities": [
     {
       "id": "operative",
-      "tags": ["Operative", "Controlled"],
+      "tags": [
+        "Operative",
+        "Controlled"
+      ],
       "components": {
-        "GridPosition": { "cellX": 1, "cellY": 1, "progress": 0 },
-        "IsoActor": { "speed": 4, "moveMode": "realtime" },
-        "Health": { "current": 30, "max": 30 },
-        "Attacker": { "rangeCells": 3, "damage": 10, "cooldownTicks": 30, "cooldownRemaining": 0 }
+        "GridPosition": {
+          "cellX": 1,
+          "cellY": 1,
+          "progress": 0
+        },
+        "IsoActor": {
+          "speed": 4,
+          "moveMode": "realtime"
+        },
+        "Health": {
+          "current": 30,
+          "max": 30
+        },
+        "Attacker": {
+          "rangeCells": 3,
+          "damage": 10,
+          "cooldownTicks": 30,
+          "cooldownRemaining": 0
+        }
       }
     },
     {
       "id": "guard",
-      "tags": ["Guard", "Patrol"],
+      "tags": [
+        "Guard",
+        "Patrol",
+        "DeckMember"
+      ],
       "components": {
-        "GridPosition": { "cellX": 1, "cellY": 5, "progress": 0 },
-        "IsoActor": { "speed": 4, "moveMode": "realtime" },
-        "Health": { "current": 20, "max": 20 },
-        "Attacker": { "rangeCells": 3, "damage": 5, "cooldownTicks": 40, "cooldownRemaining": 0 }
+        "GridPosition": {
+          "cellX": 1,
+          "cellY": 5,
+          "progress": 0
+        },
+        "IsoActor": {
+          "speed": 4,
+          "moveMode": "realtime"
+        },
+        "Health": {
+          "current": 20,
+          "max": 20
+        },
+        "Attacker": {
+          "rangeCells": 3,
+          "damage": 5,
+          "cooldownTicks": 40,
+          "cooldownRemaining": 0
+        },
+        "PatrolRoute": {
+          "waypoints": [
+            {
+              "x": 1,
+              "y": 5
+            },
+            {
+              "x": 10,
+              "y": 5
+            }
+          ],
+          "cellTicks": 20,
+          "offsetTicks": 0,
+          "mode": "pingpong"
+        },
+        "Sentry": {
+          "detect": 3,
+          "bounty": 300,
+          "unlocks": "",
+          "boss": false
+        }
       }
     },
     {
       "id": "vault-door",
-      "tags": ["Blocking"],
+      "tags": [
+        "Blocking",
+        "DeckMember"
+      ],
       "components": {
-        "GridPosition": { "cellX": 4, "cellY": 6, "progress": 0 }
+        "GridPosition": {
+          "cellX": 4,
+          "cellY": 6,
+          "progress": 0
+        },
+        "SealedDoor": {
+          "locks": 1
+        }
       }
     },
     {
       "id": "security-switch",
+      "tags": [
+        "DeckMember"
+      ],
       "components": {
         "Trigger": {
           "kind": "switch",
           "shape": "box",
           "once": true,
-          "half": { "x": 0.5, "y": 0.5, "z": 0.5 }
+          "half": {
+            "x": 0.5,
+            "y": 0.5,
+            "z": 0.5
+          },
+          "data": {
+            "door": "vault-door"
+          }
         },
-        "Transform": { "position": { "x": 9, "y": 1, "z": 0 } }
+        "Transform": {
+          "position": {
+            "x": 9,
+            "y": 1,
+            "z": 0
+          }
+        }
       }
     },
     {
       "id": "vault-exit",
+      "tags": [
+        "DeckMember"
+      ],
       "components": {
         "Trigger": {
-          "kind": "exit",
+          "kind": "lift",
           "shape": "box",
           "once": true,
-          "half": { "x": 0.5, "y": 0.5, "z": 0.5 }
+          "half": {
+            "x": 0.5,
+            "y": 0.5,
+            "z": 0.5
+          }
         },
-        "Transform": { "position": { "x": 4, "y": 7, "z": 0 } }
+        "Transform": {
+          "position": {
+            "x": 4,
+            "y": 7,
+            "z": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "intake-cache-alcove",
+      "tags": [
+        "DeckMember"
+      ],
+      "components": {
+        "Trigger": {
+          "kind": "cache",
+          "shape": "box",
+          "once": true,
+          "half": {
+            "x": 0.5,
+            "y": 0.5,
+            "z": 0.5
+          }
+        },
+        "Transform": {
+          "position": {
+            "x": 10,
+            "y": 4,
+            "z": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "intake-cache-nook",
+      "tags": [
+        "DeckMember"
+      ],
+      "components": {
+        "Trigger": {
+          "kind": "cache",
+          "shape": "box",
+          "once": true,
+          "half": {
+            "x": 0.5,
+            "y": 0.5,
+            "z": 0.5
+          }
+        },
+        "Transform": {
+          "position": {
+            "x": 6,
+            "y": 1,
+            "z": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "vault-status",
+      "components": {
+        "VaultStatus": {}
       }
     },
     {
       "id": "iso-camera",
       "components": {
-        "IsoCamera": { "target": "operative", "viewHeight": 16, "yawDegrees": 45 }
+        "IsoCamera": {
+          "target": "operative",
+          "viewHeight": 16,
+          "yawDegrees": 45
+        }
       }
     }
   ]

@@ -17,4 +17,8 @@
  * to the same two objects.
  * @packageDocumentation
  */
-export { default as serverVault, serverVaultDeathTest } from './server-vault.js';
+export {
+  default as serverVault,
+  serverVaultDeathTest,
+  serverVaultRebootTest,
+} from './server-vault.js';
