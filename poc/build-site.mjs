@@ -1,4 +1,5 @@
-// Export the four demo games as a **static** site — the artifact GitHub Pages serves:
+// Export the four demo games as a **static** site — the artifact GitHub Pages serves — with links
+// to the games built with Aegis that are published on their own sites (`./external-games.mjs`):
 //
 //   npm run build
 //   npm run build:site            # writes dist-site/
@@ -16,14 +17,17 @@ import { parseArgs } from 'node:util';
 import { exportStaticSite } from '../packages/render-three/dist/static-site.js';
 import { findRepoRoot } from '../packages/render-three/dist/catalog.js';
 import { pocStaticGames, pocStaticModules } from './poc-games.mjs';
+import { pocExternalGames } from './external-games.mjs';
 
 const root = findRepoRoot();
 const { values } = parseArgs({ options: { out: { type: 'string' }, release: { type: 'string' } } });
 const outDir = values.out ?? join(root, 'dist-site');
+const externalGames = pocExternalGames(root);
 
 const result = exportStaticSite({
   games: await pocStaticGames(),
   modules: await pocStaticModules(root),
+  externalGames,
   outDir,
   repoRoot: root,
   release: values.release ?? 'evaluation',
@@ -32,8 +36,9 @@ const result = exportStaticSite({
 const kb = (bytes) => `${(bytes / 1024).toFixed(0)} KB`;
 process.stdout.write(
   `static site : ${result.outDir}\n` +
-    `release     : ${result.release} (runtime media inventory: release.json)\n` +
+    `release     : ${result.release} (shipped media inventory: release.json)\n` +
     `pages       : ${result.pages.join(', ')}\n` +
+    `linked      : ${externalGames.map((game) => game.id).join(', ')} (published on their own sites)\n` +
     `modules     : ${result.modules} (module graph crawled from the pages' own entry points)\n` +
     `files       : ${result.files.length}\n` +
     `size        : ${kb(result.bytes)}\n`,

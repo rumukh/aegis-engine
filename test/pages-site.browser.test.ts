@@ -264,7 +264,7 @@ async function expectNoBackend(cdp: CdpSession): Promise<void> {
 
 describe('the landing page', () => {
   it(
-    'lists the four games and links each one relative to the Pages prefix',
+    'lists the four games, links each one relative to the Pages prefix and links out to five more',
     async () => {
       const cdp = await openPage(browser.port, `${origin}${BASE}`, VIEWPORT);
       try {
@@ -278,6 +278,13 @@ describe('the landing page', () => {
           "[...document.querySelectorAll('a.card')].map((a) => a.href)",
         );
         for (const href of resolved) expect(href.startsWith(`${origin}${BASE}play/`)).toBe(true);
+        const elsewhere = await evaluate<string[]>(
+          cdp,
+          "[...document.querySelectorAll('a.external-play')].map((a) => a.href)",
+        );
+        expect(elsewhere).toHaveLength(5);
+        for (const href of elsewhere)
+          expect(href.startsWith('https://rumukh.github.io/')).toBe(true);
         expect(await evaluate<string>(cdp, 'document.title')).toContain('Aegis');
       } finally {
         await cdp.close();

@@ -137,6 +137,23 @@ virtual standard-mapped devices; physical controller/driver compatibility is not
 The screenshots are actual browser renders of the shipped PoCs, not concept art or mockups.
 See their [capture notes](docs/images/captures.json).
 
+### More games built with Aegis
+
+These games are developed in their own repositories against a pinned Aegis SDK or engine
+checkout and play on their own sites. The [collection page](https://rumukh.github.io/aegis-engine/)
+links to each one after the four demos; its covers are cut from each game's own art, and
+`release.json` records their provenance.
+
+| Game                                                                                                                       | What it is                                                | Built on                                                       |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
+| [Dragon Valley](https://rumukh.github.io/dragon-valley/) ([source](https://github.com/rumukh/dragon-valley))               | A math adventure for grades 1–3, in English               | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [Perlové moře](https://rumukh.github.io/pearl-sea/) ([source](https://github.com/rumukh/pearl-sea))                        | A Czech spelling and grammar adventure for grades 3–4     | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [Крестец](https://rumukh.github.io/witch-kitchen/) ([source](https://github.com/rumukh/witch-kitchen))                     | A cosy, turn-based witch's-kitchen game, in Russian       | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [Пушистое бюро расследований](https://rumukh.github.io/fluffy-bureau/) ([source](https://github.com/rumukh/fluffy-bureau)) | A cosy family detective game, in Russian                  | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [КОРОВАНЫ II](https://rumukh.github.io/korovany-2/) ([source](https://github.com/rumukh/korovany-2))                       | A 3D dark-fantasy convoy campaign, in Russian and English | The engine as a submodule, rendered with `@aegis/render-three` |
+
+The list lives in [`poc/external-games.mjs`](poc/external-games.mjs).
+
 ## Quick start
 
 ### Requirements
@@ -443,8 +460,9 @@ The [rationale and limitations](docs/adr/0010-browser-specs-do-not-run-on-hosted
 are documented.
 
 `build:site` writes a self-contained `dist-site` with the playable pages, reachable JavaScript
-modules and prepared assets. It supports deployment beneath a URL prefix and requires no
-game backend. The repository's [Pages workflow](.github/workflows/pages.yml) publishes the
+modules and prepared assets, plus a section linking to the games built with Aegis elsewhere. It
+supports deployment beneath a URL prefix and requires no game backend. The repository's
+[Pages workflow](.github/workflows/pages.yml) publishes the
 [live demos](https://rumukh.github.io/aegis-engine/).
 
 ## Status and roadmap

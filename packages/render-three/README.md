@@ -244,6 +244,12 @@ npm run build:site        # writes dist-site/
 built `dist/` modules and three.js — that any file server can hand out. `.github/workflows/pages.yml`
 publishes it to GitHub Pages.
 
+`exportStaticSite({ externalGames })` adds a section for games built with Aegis that are published
+on their own sites. Their cards link out only to canonical `https:` URLs. Nothing of those games is
+exported except each optional cover, which ships at `external/<id>/`, appears in `release.json`
+with its provenance, and blocks a commercial export until reviewed, like runtime media.
+`poc/external-games.mjs` supplies the collection's list.
+
 **It is not the dev server's HTML with the server removed, and that distinction is the whole point.**
 The dev server owns the simulation in a Node process and the page posts input to
 `POST /api/<id>/frame` once per displayed frame; uploading that page to Pages would produce a site

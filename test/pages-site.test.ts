@@ -295,6 +295,29 @@ describe('the exported site is a real artifact (anti-vacuity)', () => {
     }
   });
 
+  it('links the games built elsewhere and ships only their inventoried covers', () => {
+    const index = readSite('index.html');
+    const ids = ['dragon-valley', 'pearl-sea', 'witch-kitchen', 'fluffy-bureau', 'korovany-2'];
+    expect(index.match(/<a class="card"/g)).toHaveLength(4);
+    expect(
+      [...index.matchAll(/<a class="external-play" href="([^"]+)"/g)].map((match) => match[1]),
+    ).toEqual(ids.map((id) => `https://rumukh.github.io/${id}/`));
+    const assets = JSON.parse(readSite('release.json')).assets as {
+      path: string;
+      commercial: string;
+      provenance?: { source: string };
+    }[];
+    for (const id of ids) {
+      const cover = `external/${id}/${id}.webp`;
+      expect(index).toContain(`src="${cover}"`);
+      expect(siteFiles.filter((file) => file.startsWith(`external/${id}/`))).toEqual([cover]);
+      expect(siteFiles.some((file) => file.startsWith(`play/${id}/`))).toBe(false);
+      const entry = assets.find((asset) => asset.path === cover);
+      expect(entry?.provenance?.source, cover).toContain(id);
+      expect(entry?.commercial, cover).toBe(id === 'korovany-2' ? 'restricted' : 'unreviewed');
+    }
+  });
+
   it('requires every play page in the Pages upload check', () => {
     const workflow = readFileSync(join(REPO_ROOT, '.github', 'workflows', 'pages.yml'), 'utf8');
     const requiredPages = /for page in ([^;\r\n]+); do/.exec(workflow)?.[1]?.split(/\s+/);

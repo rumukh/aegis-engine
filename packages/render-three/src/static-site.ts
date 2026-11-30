@@ -27,8 +27,19 @@
  * composition root that names the three PoCs.
  * @packageDocumentation
  */
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  posix,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 import { DiagnosticError } from '@aegis/core';
 import { initSync, parse as parseModule } from 'es-module-lexer';
 import type { Diagnostic, GameMode } from '@aegis/core';
@@ -37,8 +48,8 @@ import type { ModeBindings } from './bindings.js';
 import { escapeHtml, presentationCover, scriptJson } from './pages.js';
 import { PAGE_STYLE, renderCatalogBody, renderGameChrome } from './page-chrome.js';
 import { preparePresentation, readPreparedPresentationFile } from './presentation/files.js';
-import type { PreparedPresentation } from './presentation/files.js';
-import { renderDiagnostic, RenderCode } from './presentation/diagnostics.js';
+import type { PreparedPresentation, PreparedPresentationFile } from './presentation/files.js';
+import { isAssetPath, renderDiagnostic, RenderCode } from './presentation/diagnostics.js';
 import { parseAssetRights, RELEASE_TARGETS, reviewFile } from './presentation/rights.js';
 import type { AssetRights, ReleaseTarget, RightsStatus } from './presentation/rights.js';
 import { installedPackageRoot } from './vendor.js';
@@ -470,6 +481,101 @@ export interface StaticGame {
   rights?: AssetRights;
 }
 
+/** The cover image of an {@link ExternalGame}. */
+export interface ExternalCover {
+  /** Absolute path of an AVIF, JPEG, PNG or WebP file with a URL-safe name. Never published. */
+  file: string;
+  /** Where the image came from. Published in `release.json`; `commercialUse` is a veto. */
+  provenance: Provenance;
+}
+
+/**
+ * A game built with Aegis but published on its own site. The landing page links to it and none
+ * of the game is exported: the only bytes it adds are its optional cover, which ships at
+ * `external/<id>/<file name>` and is inventoried and rights-checked like runtime media.
+ */
+export interface ExternalGame {
+  /** URL-safe slug, unique across the whole catalogue. */
+  id: string;
+  /** The title as the game itself spells it. */
+  title: string;
+  /** BCP 47 language of `title` when it isn't English, e.g. `"cs"`. */
+  lang?: string;
+  /** An English rendering of a non-English title. */
+  subtitle?: string;
+  /** Short genre or audience line above the title. */
+  eyebrow?: string;
+  /** The languages it can be played in, default first, e.g. `["Russian", "English"]`. */
+  languages?: readonly string[];
+  /** One-line pitch for the landing page. */
+  blurb: string;
+  /** Where it is played: an absolute, canonical `https:` URL. */
+  url: string;
+  /** Its source: an absolute, canonical `https:` URL. */
+  source?: string;
+  /** `#rrggbb`. */
+  accent?: string;
+  cover?: ExternalCover;
+  /** Release-owner review of the cover, keyed by its file name. */
+  rights?: AssetRights;
+}
+
+const COVER_TYPES: ReadonlySet<string> = new Set(['.avif', '.jpg', '.jpeg', '.png', '.webp']);
+
+/** Where an external game's cover is served, relative to the landing page. */
+function externalCoverPath(game: ExternalGame): string | undefined {
+  return game.cover === undefined ? undefined : `external/${game.id}/${basename(game.cover.file)}`;
+}
+
+/** Validate and read an external game's cover once, so the bytes reviewed are the bytes written. */
+function prepareExternalCover(
+  game: ExternalGame,
+  index: number,
+): { file: PreparedPresentationFile; contents: Buffer } | undefined {
+  const cover = game.cover;
+  if (cover === undefined) return undefined;
+  const fail = (message: string, fix: string): never => {
+    throw new DiagnosticError([
+      renderDiagnostic(RenderCode.Asset, `externalGames[${index}].cover`, message, fix),
+    ]);
+  };
+  const name = basename(cover.file);
+  if (
+    !isAbsolute(cover.file) ||
+    !isAssetPath(name) ||
+    !COVER_TYPES.has(extname(name).toLowerCase())
+  )
+    fail(
+      `Cover "${cover.file}" of external game "${game.id}" is not an absolute path to an AVIF, JPEG, PNG or WebP file with a URL-safe name.`,
+      'Point cover.file at an absolute image path whose name uses only letters, digits, ".", "_" and "-".',
+    );
+  const { provenance } = cover;
+  if ([provenance?.author, provenance?.license, provenance?.source].some((v) => !v?.trim()))
+    fail(
+      `Cover of external game "${game.id}" has no author, license and source provenance.`,
+      'Record where the image came from in cover.provenance before shipping it.',
+    );
+  let contents: Buffer;
+  try {
+    contents = readFileSync(cover.file);
+  } catch {
+    return fail(
+      `Cover "${cover.file}" of external game "${game.id}" cannot be read.`,
+      'Check that the image exists and is a readable file.',
+    );
+  }
+  return {
+    file: {
+      path: name,
+      source: resolve(cover.file),
+      bytes: contents.length,
+      sha256: createHash('sha256').update(contents).digest('hex'),
+      provenance,
+    },
+    contents,
+  };
+}
+
 /** A JS identifier, so a generated `import { X }` cannot be anything but an import. */
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
@@ -587,10 +693,11 @@ const FAVICON_SVG =
   '</svg>';
 const FAVICON = `data:image/svg+xml;base64,${Buffer.from(FAVICON_SVG, 'utf8').toString('base64')}`;
 
-/** The landing page: what this is, and one card per game. */
+/** The landing page: what this is, one card per game, then any games published elsewhere. */
 export function renderStaticIndexPage(
   games: readonly StaticGame[],
   release: ReleaseTarget = 'evaluation',
+  externalGames: readonly ExternalGame[] = [],
 ): string {
   const body = renderCatalogBody({
     games: games.map((game) => ({
@@ -604,6 +711,19 @@ export function renderStaticIndexPage(
     })),
     gameHref: (id: string) => `play/${id}/`,
     staticSite: true,
+    externalGames: externalGames.map((game) => ({
+      id: game.id,
+      title: game.title,
+      lang: game.lang,
+      subtitle: game.subtitle,
+      eyebrow: game.eyebrow,
+      languages: game.languages,
+      blurb: game.blurb,
+      url: game.url,
+      source: game.source,
+      accent: game.accent,
+      coverUrl: externalCoverPath(game),
+    })),
     releaseLabel:
       release === 'evaluation'
         ? 'Evaluation build — commercial asset rights are not asserted.'
@@ -680,6 +800,8 @@ export interface ExportOptions {
   release?: ReleaseTarget;
   /** Extra bare specifiers the games need, e.g. their own packages. */
   modules?: readonly StaticModule[];
+  /** Games built with Aegis and published elsewhere, linked after the playable ones. */
+  externalGames?: readonly ExternalGame[];
 }
 
 /** What an export produced. */
@@ -695,9 +817,9 @@ export interface ExportResult {
   modules: number;
   /** Total bytes written. */
   bytes: number;
-  /** Prepared presentation file count (including glTF image/buffer dependencies). */
+  /** Shipped media file count: prepared presentation files (including glTF image/buffer dependencies) and external-game covers. */
   assetFiles: number;
-  /** Bytes copied from the prepared presentation closures. */
+  /** Bytes copied for those files. */
   assetBytes: number;
   /** Public provenance inventory. Host source paths are deliberately absent. */
   assets: ExportedPresentationFile[];
@@ -708,8 +830,9 @@ export interface ExportResult {
 }
 
 export interface ExportedPresentationFile {
+  /** The playable or external game the file belongs to. */
   gameId: string;
-  /** Site-relative path, including assets/<gameId>/. */
+  /** Site-relative path: `assets/<gameId>/…` for runtime media, `external/<gameId>/…` for a cover. */
   path: string;
   bytes: number;
   sha256: string;
@@ -834,10 +957,48 @@ export function exportStaticSite(options: ExportOptions): ExportResult {
       renderStaticBootModule(game, resolvedPresentation(game.id, presentation)),
     );
   }
+  for (const [index, external] of (options.externalGames ?? []).entries()) {
+    if (!/^[A-Za-z0-9_-]+$/.test(external.id) || ids.has(external.id.toLowerCase()))
+      throw new StaticGraphError(
+        `[aegis:static-site] duplicate or invalid game id "${external.id}"; use unique letters, digits, "_" and "-"`,
+      );
+    ids.add(external.id.toLowerCase());
+    const cover = prepareExternalCover(external, index);
+    if (cover === undefined) continue;
+    const review = (
+      external.rights === undefined ? [] : parseAssetRights(external.rights).files
+    ).find((row) => row.path === cover.file.path);
+    const { status, problem } = reviewFile(external.id, cover.file, review);
+    if (release === 'commercial' && problem !== undefined)
+      (status === 'restricted' ? restrictions : unreviewed).push(problem);
+    if (isInside(outDir, cover.file.source))
+      throw new DiagnosticError([
+        renderDiagnostic(
+          RenderCode.Path,
+          `externalGames[${index}].cover`,
+          `Output "${outDir}" contains cover "${cover.file.path}" of external game "${external.id}".`,
+          'Choose an output directory separate from the cover images.',
+        ),
+      ]);
+    assetCopies.push({
+      inventory: {
+        gameId: external.id,
+        path: `external/${external.id}/${cover.file.path}`,
+        bytes: cover.file.bytes,
+        sha256: cover.file.sha256,
+        commercial: status,
+        ...(review === undefined ? {} : { reviewer: review.reviewer, evidence: review.evidence }),
+        ...(cover.file.provenance === undefined ? {} : { provenance: cover.file.provenance }),
+      },
+      contents: cover.contents,
+    });
+  }
 
   // Preflight the exact boot strings and asset bytes before replacing any previous export.
   if (restrictions.length || unreviewed.length)
     throw new DiagnosticError([...restrictions, ...unreviewed]);
+  // Rendered here so a catalogue it would refuse (an unsafe link, say) never costs the old site.
+  const landing = renderStaticIndexPage(options.games, release, options.externalGames);
   // Generated entries live in memory; the rest of the crawler still reads the real module graph.
   const graph = collectModuleGraph({
     entries: [...boots.keys()],
@@ -905,18 +1066,22 @@ export function exportStaticSite(options: ExportOptions): ExportResult {
     bytes: write(
       join(outDir, 'release.json'),
       JSON.stringify(
-        { aegis: 'release/1', release, scope: 'runtime presentation files', assets },
+        {
+          aegis: 'release/1',
+          release,
+          scope: 'runtime presentation files and catalogue covers',
+          assets,
+        },
         null,
         2,
       ) + '\n',
     ),
   });
-  const index = renderStaticIndexPage(options.games, release);
-  written.push({ path: 'index.html', bytes: write(join(outDir, 'index.html'), index) });
+  written.push({ path: 'index.html', bytes: write(join(outDir, 'index.html'), landing) });
   pages.push('index.html');
   // Pages serves 404.html for unknown paths; sending people back to the landing page beats the
   // default, which says nothing about what this site is.
-  written.push({ path: '404.html', bytes: write(join(outDir, '404.html'), index) });
+  written.push({ path: '404.html', bytes: write(join(outDir, '404.html'), landing) });
   pages.push('404.html');
   for (const game of options.games) {
     const path = `play/${game.id}/index.html`;
