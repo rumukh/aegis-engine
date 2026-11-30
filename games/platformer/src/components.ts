@@ -49,10 +49,132 @@ export const LethalHit: ComponentType<LethalHitData> = defineComponent<LethalHit
   defaults: () => ({ cause: 'unknown' }),
 });
 
+/** Data of {@link Cog}: a brass cog pickup and the sector whose relay tallies it. */
+export interface CogData {
+  /** Sector number (1-based) the cog belongs to; a relay reports a perfect sector from these. */
+  sector: number;
+}
+
+/** A collectible brass cog. Collected (and despawned) when the living player's centre touches it. */
+export const Cog: ComponentType<CogData> = defineComponent<CogData>({
+  id: 'Cog',
+  defaults: () => ({ sector: 1 }),
+});
+
+/** Data of {@link Relay}: one checkpoint beacon along the traverse. */
+export interface RelayData {
+  /** 1-based relay number; also the sector it closes. */
+  index: number;
+  /** Short display name of the sector the relay closes. */
+  title: string;
+  /** Whether the living player has lit it. */
+  lit: boolean;
+}
+
+/**
+ * A checkpoint relay. Paired with a `Trigger` volume; the first living touch lights it, records
+ * it as the respawn point and recharges the player's spare cells.
+ */
+export const Relay: ComponentType<RelayData> = defineComponent<RelayData>({
+  id: 'Relay',
+  defaults: () => ({ index: 1, title: '', lit: false }),
+});
+
+/** Data of {@link Spring}: a launch pad. */
+export interface SpringData {
+  /** Upward speed imparted on contact, world units per second. */
+  power: number;
+}
+
+/** A spring pad. Paired with a `Trigger` volume; a living player touching it is launched upward. */
+export const Spring: ComponentType<SpringData> = defineComponent<SpringData>({
+  id: 'Spring',
+  defaults: () => ({ power: 22 }),
+});
+
+/** Data of {@link Squashed}: when a stomped critter is cleared away. */
+export interface SquashedData {
+  /** Tick at which the flattened critter is despawned. */
+  until: number;
+}
+
+/** Transient marker on a stomped critter: it stops patrolling and is removed at `until`. */
+export const Squashed: ComponentType<SquashedData> = defineComponent<SquashedData>({
+  id: 'Squashed',
+  defaults: () => ({ until: 0 }),
+});
+
+/** Data of {@link CoyoteRun}: the player's run ledger and the HUD strings derived from it. */
+export interface CoyoteRunData {
+  /** Cogs collected. */
+  cogs: number;
+  /** Cogs in the level (collected + remaining), refreshed every tick. */
+  cogsTotal: number;
+  /** Spare cells: each absorbs one lethal hit once a relay is lit. */
+  cells: number;
+  /** Highest relay lit so far (`0` = none; no respawn point yet). */
+  relay: number;
+  /** Respawn point x, set by the last relay lit. */
+  respawnX: number;
+  /** Respawn point y, set by the last relay lit. */
+  respawnY: number;
+  /** Lethal hits absorbed by a spare cell. */
+  falls: number;
+  /** Critters stomped. */
+  stomps: number;
+  /** Current stomp streak (consecutive stomps, each within the streak window). */
+  streak: number;
+  /** Longest stomp streak of the run. */
+  bestStreak: number;
+  /** Tick of the latest stomp, for the streak window. */
+  lastStompTick: number;
+  /** Whether the summit beacon is lit. */
+  finished: boolean;
+  /** Final rank (`S`/`A`/`B`/`C`), set on completion. */
+  rank: string;
+  /** HUD: what to do next. */
+  objective: string;
+  /** HUD: the one-line run readout. */
+  status: string;
+  /** HUD: the latest toast. */
+  toast: string;
+  /** HUD: tick until which {@link CoyoteRunData.toast} shows. */
+  toastUntil: number;
+}
+
+/** The run ledger, authored on the player so presentation can bind its HUD strings. */
+export const CoyoteRun: ComponentType<CoyoteRunData> = defineComponent<CoyoteRunData>({
+  id: 'CoyoteRun',
+  defaults: () => ({
+    cogs: 0,
+    cogsTotal: 0,
+    cells: 0,
+    relay: 0,
+    respawnX: 0,
+    respawnY: 0,
+    falls: 0,
+    stomps: 0,
+    streak: 0,
+    bestStreak: 0,
+    lastStompTick: -1000,
+    finished: false,
+    rank: '',
+    objective: '',
+    status: '',
+    toast: '',
+    toastUntil: 0,
+  }),
+});
+
 /** All game-owned component types, registered via the plugin so scenes can author/query them. */
 export const COYOTE_GAP_COMPONENTS: readonly ComponentType<unknown>[] = [
   Player,
   Critter,
   Patrol,
   LethalHit,
+  Cog,
+  Relay,
+  Spring,
+  Squashed,
+  CoyoteRun,
 ] as readonly ComponentType<unknown>[];

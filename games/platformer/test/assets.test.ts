@@ -46,7 +46,7 @@ describe('Coyote Gap original presentation assets', () => {
       (source) => source.files ?? (source.file === undefined ? [] : [source.file]),
     );
     expect(new Set(files).size).toBe(files.length);
-    expect(files).toHaveLength(29);
+    expect(files).toHaveLength(34);
     let bytes = 0;
     for (const file of files) {
       const content = await readFile(join(ROOT, file));
@@ -117,7 +117,20 @@ describe('Coyote Gap original presentation assets', () => {
   });
 
   it('contains original nonclipping PCM cues and a restrained twelve-second ambient loop', async () => {
-    const names = ['jump', 'landing', 'stomp', 'ferry', 'beacon', 'fall', 'canyon-air'];
+    const names = [
+      'jump',
+      'landing',
+      'stomp',
+      'ferry',
+      'beacon',
+      'fall',
+      'cog',
+      'cell',
+      'spring',
+      'streak',
+      'fanfare',
+      'canyon-air',
+    ];
     for (const name of names) {
       const bytes = await readFile(join(ROOT, `${name}.wav`));
       expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
@@ -153,7 +166,7 @@ describe('Coyote Gap original presentation assets', () => {
         });
       }
       const outputs = await readdir(directory);
-      expect(outputs).toHaveLength(30);
+      expect(outputs).toHaveLength(35);
       for (const file of outputs) {
         expect(await readFile(join(directory, file)), file).toEqual(
           await readFile(join(ROOT, file)),

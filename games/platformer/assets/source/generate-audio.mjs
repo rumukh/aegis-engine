@@ -123,6 +123,58 @@ const outputs = new Map([
     ),
   ],
   [
+    // Cog pickup: a bright two-note brass ping, short enough to stack on a run of cogs.
+    'cog.wav',
+    wave(0.3, (t) => tone(t, 1318.5, 0.12, 0.12) + tone(t, 1975.5, 0.22, 0.11, 0.055)),
+  ],
+  [
+    // Spare cell earned: a rising major arpeggio that resolves an octave up.
+    'cell.wav',
+    wave(
+      0.9,
+      (t) =>
+        tone(t, 523.25, 0.3, 0.1) +
+        tone(t, 659.25, 0.3, 0.1, 0.09) +
+        tone(t, 783.99, 0.3, 0.1, 0.18) +
+        tone(t, 1046.5, 0.62, 0.12, 0.27) +
+        tone(t, 261.63, 0.7, 0.06, 0.27),
+    ),
+  ],
+  [
+    // Spring launch: a quick upward whoop with a metallic twang.
+    'spring.wav',
+    wave(
+      0.45,
+      (t) => sine(t * 220 + t * t * 2600) * envelope(t, 0.45) * 0.16 + tone(t, 1480, 0.18, 0.05),
+    ),
+  ],
+  [
+    // Stomp streak: three quick ascending hits.
+    'streak.wav',
+    wave(
+      0.6,
+      (t) =>
+        tone(t, 880, 0.14, 0.11) +
+        tone(t, 1108.73, 0.14, 0.11, 0.08) +
+        tone(t, 1318.5, 0.4, 0.12, 0.16),
+    ),
+  ],
+  [
+    // Summit beacon: a full triumphant cadence for the finish.
+    'fanfare.wav',
+    wave(
+      1.5,
+      (t) =>
+        tone(t, 392, 0.35, 0.08) +
+        tone(t, 523.25, 0.35, 0.08, 0.15) +
+        tone(t, 659.25, 0.35, 0.08, 0.3) +
+        tone(t, 783.99, 1.05, 0.1, 0.45) +
+        tone(t, 1046.5, 1.05, 0.08, 0.45) +
+        tone(t, 196, 1.05, 0.08, 0.45) +
+        tone(t, 1567.98, 0.6, 0.04, 0.6),
+    ),
+  ],
+  [
     'canyon-air.wav',
     wave(12, (t, i, length) => {
       breeze += (windNoise() - breeze) * 0.018;
