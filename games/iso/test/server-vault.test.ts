@@ -103,7 +103,10 @@ describe('game: The Server Vault (iso acceptance)', () => {
     expect(decks).toHaveLength(4);
     for (const [i, deck] of decks.entries()) {
       if (i === 0) continue;
-      const result = validateScene(deckScene(deck, i, 12, 9), createSceneContext(serverVaultPlugin));
+      const result = validateScene(
+        deckScene(deck, i, 12, 9),
+        createSceneContext(serverVaultPlugin),
+      );
       expect(result.diagnostics, deck.title).toEqual([]);
       // Every deck keeps the outer wall ring the presentation's rear perimeter stands on.
       expect(deck.walls![0]).toBe('############');
@@ -132,7 +135,11 @@ describe('game: The Server Vault (iso acceptance)', () => {
     const rebooted = result.events.history().find((e) => e.type === 'operative.rebooted');
     expect(recovered).toHaveLength(3);
     expect(rebooted).toBeDefined();
-    const status = result.at(rebooted!.tick).query({ has: [VaultStatus] }).one().get(VaultStatus);
+    const status = result
+      .at(rebooted!.tick)
+      .query({ has: [VaultStatus] })
+      .one()
+      .get(VaultStatus);
     expect(status.caches).toBe(2);
     expect(status.reboots).toBe(1);
     expect(

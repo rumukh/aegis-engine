@@ -183,7 +183,10 @@ describe('Server Vault real composition', () => {
       const n = i + 2;
       const floor = objects.find((object) => object.id === `walkable-deck-${n}`)!;
       const partitions = objects.find((object) => object.id === `service-partitions-${n}`)!;
-      const open = lower.walls!.join('').split('').filter((cell) => cell !== '#').length;
+      const open = lower
+        .walls!.join('')
+        .split('')
+        .filter((cell) => cell !== '#').length;
       expect(floor.instances).toHaveLength(open);
       expect(partitions.instances).toHaveLength(12 * 9 - open);
       for (const batch of [floor, partitions])
@@ -279,7 +282,10 @@ describe('Server Vault real composition', () => {
           events: byTick.get(tick) ?? [],
         });
         expect(mirror.hash(), `presentation mutated tick ${tick}`).toBe(hash);
-        const deck = mirror.query({ has: [VaultStatus] }).one().get(VaultStatus).deck;
+        const deck = mirror
+          .query({ has: [VaultStatus] })
+          .one()
+          .get(VaultStatus).deck;
         deckTicks.set(deck, (deckTicks.get(deck) ?? 0) + 1);
         if (tick === 24) {
           const guard = adapter.presentation!.entity('guard')!;
@@ -353,7 +359,9 @@ describe('Server Vault real composition', () => {
           expect(inaccessible, `unreachable visible cells on deck ${deck} at ${tick}`).toEqual([]);
           // Only the current deck's collision-derived floor is drawn.
           for (let n = 1; n <= 4; n++) {
-            const floor = adapter.presentation!.object(n === 1 ? 'walkable-deck' : `walkable-deck-${n}`)!;
+            const floor = adapter.presentation!.object(
+              n === 1 ? 'walkable-deck' : `walkable-deck-${n}`,
+            )!;
             expect(floor.root.visible, `deck ${n} floor at ${tick}`).toBe(n === deck);
           }
         }

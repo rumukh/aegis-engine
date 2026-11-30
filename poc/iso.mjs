@@ -190,7 +190,9 @@ export function vaultPresentationFor(scene) {
   });
   const intakeOnly = decks.length > 1 ? { visibleWhen: onDeck(1) } : {};
   const landmarks = deckEntities
-    .filter((entity) => ['switch', 'lift', 'exit', 'core'].includes(entity.components?.Trigger?.kind))
+    .filter((entity) =>
+      ['switch', 'lift', 'exit', 'core'].includes(entity.components?.Trigger?.kind),
+    )
     .map((entity) => entity.id);
   return {
     assetRoot: fileURLToPath(new URL('../games/iso/assets/', import.meta.url)),
@@ -282,7 +284,9 @@ export function vaultPresentationFor(scene) {
         },
         ...deckEntities.flatMap((entity) => {
           const look = visualFor(entity);
-          return look === undefined ? [] : [{ target: { name: entity.id }, ...look, fit: 'authored' }];
+          return look === undefined
+            ? []
+            : [{ target: { name: entity.id }, ...look, fit: 'authored' }];
         }),
       ],
       legacy: { level: false },
@@ -523,22 +527,30 @@ export function vaultPresentationFor(scene) {
           caption('lockdown.started', 'LOCKDOWN! Reserves are hunting you: reach the uplink!', {
             durationTicks: 240,
           }),
-          ...decks.slice(0, -1).map((deck, index) =>
-            caption(
-              `deck${index + 1}.cleared`,
-              `${deck.title.toUpperCase()} CLEARED  +1000: descending…`,
-              { durationTicks: 150 },
+          ...decks
+            .slice(0, -1)
+            .map((deck, index) =>
+              caption(
+                `deck${index + 1}.cleared`,
+                `${deck.title.toUpperCase()} CLEARED  +1000: descending…`,
+                { durationTicks: 150 },
+              ),
             ),
-          ),
-          ...decks.slice(1).map((deck, index) =>
-            caption(
-              `deck${index + 2}.entered`,
-              `DECK ${index + 2} · ${deck.title.toUpperCase()}${deck.upgrade ? ` · Upgrade: ${deck.upgrade}` : ''}`,
-              { durationTicks: 240 },
+          ...decks
+            .slice(1)
+            .map((deck, index) =>
+              caption(
+                `deck${index + 2}.entered`,
+                `DECK ${index + 2} · ${deck.title.toUpperCase()}${deck.upgrade ? ` · Upgrade: ${deck.upgrade}` : ''}`,
+                { durationTicks: 240 },
+              ),
             ),
-          ),
-          caption('operative.downed', 'Operative down: rerouting a backup…', { durationTicks: 120 }),
-          caption('operative.rebooted', 'Backup online: the deck restarts.', { durationTicks: 150 }),
+          caption('operative.downed', 'Operative down: rerouting a backup…', {
+            durationTicks: 120,
+          }),
+          caption('operative.rebooted', 'Backup online: the deck restarts.', {
+            durationTicks: 150,
+          }),
           ...['S', 'A', 'B', 'C'].map((rank) =>
             caption('mission.completed', `VAULT CRACKED · RANK ${rank}`, {
               durationTicks: 36000,

@@ -402,8 +402,7 @@ export const combatFeedbackSystem: System = {
       });
       world.remove(guard, AttackOrder);
       world.remove(guard, MoveOrder);
-      if (sentry?.boss === true)
-        world.events.emit(WARDEN_DESTROYED, { tick });
+      if (sentry?.boss === true) world.events.emit(WARDEN_DESTROYED, { tick });
       if (sentry !== undefined && sentry.unlocks !== '') releaseLock(world, sentry.unlocks);
     }
     for (const ev of world.events.ofType<DamageTakenEvent>(DAMAGE_TAKEN)) {

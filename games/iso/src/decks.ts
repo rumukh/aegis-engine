@@ -128,7 +128,10 @@ export function deckScene(spec: DeckSpec, index: number, width: number, height: 
 
 /** The persistent status entity. */
 export function statusOf(world: World): VaultStatusData | undefined {
-  return world.query({ has: [VaultStatus] }).first()?.get(VaultStatus);
+  return world
+    .query({ has: [VaultStatus] })
+    .first()
+    ?.get(VaultStatus);
 }
 
 /** The controlled operative. */
@@ -166,7 +169,9 @@ export function initVault(world: World): void {
       spec.spawn === undefined ? 'spawn' : '',
     ].filter((field) => field !== '');
     if (missing.length > 0)
-      throw new Error(`[server-vault] Deck ${i + 2} "${spec.title}" is missing ${missing.join(', ')}.`);
+      throw new Error(
+        `[server-vault] Deck ${i + 2} "${spec.title}" is missing ${missing.join(', ')}.`,
+      );
     if (spec.walls!.length !== grid.height || spec.walls!.some((row) => row.length !== grid.width))
       throw new Error(
         `[server-vault] Deck ${i + 2} "${spec.title}" walls must be ${grid.height} rows of ${grid.width}.`,
@@ -229,7 +234,12 @@ function spawnDeck(world: World, deck: number): Entity[] {
 }
 
 /** Take `entities` off the board, remembering where they stand. */
-export function stow(world: World, entities: readonly Entity[], deck: number, consumed = false): void {
+export function stow(
+  world: World,
+  entities: readonly Entity[],
+  deck: number,
+  consumed = false,
+): void {
   for (const entity of entities) {
     const grid = world.get(entity, GridPosition);
     const transform = world.get(entity, Transform);
@@ -260,7 +270,11 @@ function unstow(world: World, deck: number): void {
     const stowed = view.get(Stowed);
     if (stowed.deck !== deck || stowed.consumed) continue;
     if (stowed.cell !== null)
-      world.add(view.entity, GridPosition, { cellX: stowed.cell.x, cellY: stowed.cell.y, progress: 0 });
+      world.add(view.entity, GridPosition, {
+        cellX: stowed.cell.x,
+        cellY: stowed.cell.y,
+        progress: 0,
+      });
     if (stowed.position !== null)
       world.add(view.entity, Transform, Transform.create({ position: { ...stowed.position } }));
     world.remove(view.entity, Stowed);
@@ -297,7 +311,12 @@ export function loadDeck(
     unstow(world, deck);
   }
 
-  const next = { width: grid.width, height: grid.height, tileSize: grid.tileSize, walls: spec.walls! };
+  const next = {
+    width: grid.width,
+    height: grid.height,
+    tileSize: grid.tileSize,
+    walls: spec.walls!,
+  };
   world.setResource(IsoGrid, next);
   world.setResource(NavGrid, buildNavGrid(next));
 

@@ -286,7 +286,7 @@ const tacticalRead = `(() => {
     const ndc=point.project(adapter.camera),x=canvas.x+(ndc.x+1)*canvas.width/2,y=canvas.y+(1-ndc.y)*canvas.height/2;
     const expected=logical.GridPosition?{x:logical.GridPosition.cellX,y:logical.GridPosition.cellY}:{x:logical.Transform.position.x,y:logical.Transform.position.y};
     const pick=adapter.pick(ndc.x,ndc.y);
-    return {name,actor,inView:Math.abs(ndc.x)<=1&&Math.abs(ndc.y)<=1,
+    return {name,actor,live:!actor&&!logical.Triggered,inView:Math.abs(ndc.x)<=1&&Math.abs(ndc.y)<=1,
       covered:panels.some(r=>x>=r.x&&x<=r.right&&y>=r.y&&y<=r.bottom),
       correctPick:pick?.x===expected.x&&pick?.y===expected.y};
   });
@@ -395,16 +395,25 @@ async function replay(
       }
       await photo(page, `${transport}-${label}-${beat}`);
       const tactical = await evaluate<
-        { name: string; actor: boolean; inView: boolean; covered: boolean; correctPick: boolean }[]
+        {
+          name: string;
+          actor: boolean;
+          live: boolean;
+          inView: boolean;
+          covered: boolean;
+          correctPick: boolean;
+        }[]
       >(page, tacticalRead);
       reports[`${transport}-${label}-${beat}-targets`] = tactical;
       expect(
         tactical.filter((target) => !target.inView || target.covered),
         `critical targets at ${beat}`,
       ).toEqual([]);
-      // Actors are excluded: a collapsed corpse is no longer a target at standing-body height.
+      // Live objectives must stay clickable on their own cells. Actors are excluded (a collapsed
+      // corpse is no longer a target at standing-body height), and so are spent triggers, which a
+      // corpse may come to rest on once they no longer matter.
       expect(
-        tactical.filter((target) => !target.actor && !target.correctPick),
+        tactical.filter((target) => target.live && !target.correctPick),
         `props pick their own cells at ${beat}`,
       ).toEqual([]);
     }
@@ -504,8 +513,9 @@ describe('Server Vault actual showcase', () => {
         );
         await navigateAndWait(page, () => click(page, button.x, button.y));
         await until(page, "globalThis.aegis?.presentation().status==='ready'", Boolean);
+        // Deck 1 at tick 0: operative, guard, console, shutter, lift, two data caches and the plinth.
         expect(await evaluate(page, 'globalThis.aegis.presentation().assets.modelInstances')).toBe(
-          6,
+          8,
         );
         reports[`${transport}-asset-recovery`] = {
           loadingVisible: true,
@@ -694,7 +704,13 @@ describe('Server Vault actual showcase', () => {
       const page = await open(transport);
       try {
         await reset(page, transport);
-        const events = await replay(page, transport, SERVER_VAULT_SCRIPT, SERVER_VAULT_TICKS, 'win');
+        const events = await replay(
+          page,
+          transport,
+          SERVER_VAULT_SCRIPT,
+          SERVER_VAULT_TICKS,
+          'win',
+        );
         const ticks = (type: string) =>
           events.filter((event) => event.type === type).map((event) => event.tick);
         const reference = await runScene(game.scene, {

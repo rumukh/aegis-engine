@@ -296,7 +296,10 @@ export default defineGameTest({
       })
       .entityExists({ has: ['Operative'] })
       .holds('operative ended on the uplink (10,7)', (r) => {
-        const g = r.query({ has: ['Operative', 'GridPosition'] }).one().get(GridPosition);
+        const g = r
+          .query({ has: ['Operative', 'GridPosition'] })
+          .one()
+          .get(GridPosition);
         return g.cellX === 10 && g.cellY === 7;
       })
       // --- the whole trajectory, not just the resting state -------------------------------
@@ -309,14 +312,21 @@ export default defineGameTest({
       .hashEquals(GOLDEN_HASH);
 
     result.assertInvariant('operative is always on a passable cell of the current deck', (w) => {
-      const g = w.query({ has: ['Operative', 'GridPosition'] }).one().get(GridPosition);
+      const g = w
+        .query({ has: ['Operative', 'GridPosition'] })
+        .one()
+        .get(GridPosition);
       // Check authored floor directly, independently of the pathfinder's baked bitmap.
       return w.getResource(IsoGrid)?.walls[g.cellY]?.[g.cellX] === '.';
     });
 
     result.assertInvariant(
       'the perfect run never lets the operative go down',
-      (w) => w.query({ has: ['Operative', 'Health'] }).one().get(Health).current > 0,
+      (w) =>
+        w
+          .query({ has: ['Operative', 'Health'] })
+          .one()
+          .get(Health).current > 0,
     );
   },
 });
@@ -366,7 +376,11 @@ export const serverVaultDeathTest = defineGameTest({
       })
       .holds(
         'the operative was actually reduced to zero health',
-        (r) => r.query({ has: ['Operative', 'Health'] }).one().get(Health).current === 0,
+        (r) =>
+          r
+            .query({ has: ['Operative', 'Health'] })
+            .one()
+            .get(Health).current === 0,
       );
   },
 });
@@ -408,7 +422,10 @@ export const serverVaultRebootTest = defineGameTest({
             downed.length === 2 &&
             rebooted.every((t, i) => t === downed[i]! + REBOOT_TICKS) &&
             rebooted.every((t) => {
-              const op = r.at(t).query({ has: ['Operative', 'Health', 'GridPosition'] }).one();
+              const op = r
+                .at(t)
+                .query({ has: ['Operative', 'Health', 'GridPosition'] })
+                .one();
               const g = op.get(GridPosition);
               return op.get(Health).current === 35 && g.cellX === 1 && g.cellY === 5;
             })
@@ -417,7 +434,10 @@ export const serverVaultRebootTest = defineGameTest({
       )
       .holds('the run ends on the Cold Aisles, felled by the west patrol', (r) => {
         const died = payloadsOf<PlayerDiedEvent>(r, 'player.died')[0];
-        const status = r.query({ has: ['VaultStatus'] }).one().get(VaultStatus);
+        const status = r
+          .query({ has: ['VaultStatus'] })
+          .one()
+          .get(VaultStatus);
         return (
           died?.cause === 'aisle-west' &&
           status.deck === 2 &&

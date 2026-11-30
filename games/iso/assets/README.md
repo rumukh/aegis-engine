@@ -44,7 +44,7 @@ Meshes are appearance only. They must never replace the simulation's navigation/
 | `extraction-pad.gltf`             | Exit cell; low rim and four uplink nodes keep the operative visible              |
 | `deck-panel.png`                  | Tileable non-emissive walking surface with seams, fasteners, and service marks   |
 | `vault-icons.svg`                 | Four original 64-pixel UI symbols: operative, lock, console, extraction          |
-| `data-cache.gltf`                 | Cache trigger cells; a hovering green data crystal on a low plinth (`hover`)      |
+| `data-cache.gltf`                 | Cache trigger cells; a hovering green data crystal on a low plinth (`hover`)     |
 | `repair-dock.gltf`                | Repair trigger cells; a low pad whose green cross collapses when spent (`spent`) |
 | `shield-pylon.gltf`               | Pylon trigger cells; a violet emitter that bursts and vanishes (`overload`)      |
 | `vault-core.gltf`                 | Core trigger cell; a gold crystal in a brass frame, drawn out by `download`      |

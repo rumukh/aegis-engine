@@ -169,29 +169,28 @@ export function audio() {
       wav(
         0.72,
         (t, p, noise) =>
-          (tone(880 - 700 * p, t) * 0.24 + noise * 0.22 * (1 - p)) * fade(p, 0.015) * edges(p, 0.72),
+          (tone(880 - 700 * p, t) * 0.24 + noise * 0.22 * (1 - p)) *
+          fade(p, 0.015) *
+          edges(p, 0.72),
       ),
     ],
     // The payoff: a rising major run resolving onto a held chord.
     [
       'vault-cracked.wav',
-      wav(
-        2.4,
-        (t, p) => {
-          const blend = Math.min(1, Math.max(0, (t - 0.7) / 0.25));
-          const chord =
-            tone(523.25, t) * 0.1 +
-            tone(659.25, t) * 0.09 +
-            tone(783.99, t) * 0.08 +
-            tone(1046.5, t) * 0.06;
-          return (
-            (crackedTone(t) * 0.22 * (1 - blend) + chord * blend * (1 + tone(5, t) * 0.08)) *
-            Math.min(1, p * 40) *
-            (1 - p) *
-            edges(p, 2.4)
-          );
-        },
-      ),
+      wav(2.4, (t, p) => {
+        const blend = Math.min(1, Math.max(0, (t - 0.7) / 0.25));
+        const chord =
+          tone(523.25, t) * 0.1 +
+          tone(659.25, t) * 0.09 +
+          tone(783.99, t) * 0.08 +
+          tone(1046.5, t) * 0.06;
+        return (
+          (crackedTone(t) * 0.22 * (1 - blend) + chord * blend * (1 + tone(5, t) * 0.08)) *
+          Math.min(1, p * 40) *
+          (1 - p) *
+          edges(p, 2.4)
+        );
+      }),
     ],
   ]);
 }

@@ -30,10 +30,10 @@ A one-operative tactical infiltration down the four decks of **Vault 07**. Every
 
 | Deck | Name               | The new idea                                                                                                          | Arrival upgrade                       |
 | ---: | ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-|    1 | **Intake**         | One clockwork sentinel owns the only corridor. Key the console, find the shutter sealed, unseal it, ride the lift.     | —                                     |
+|    1 | **Intake**         | One clockwork sentinel owns the only corridor. Key the console, find the shutter sealed, unseal it, ride the lift.    | —                                     |
 |    2 | **Cold Aisles**    | Two sentinels sweep crossing loops through the rack aisles. Ambush them one at a time; the console is at the far end. | Reinforced plating: +15 max integrity |
 |    3 | **Turret Gallery** | A fixed turret **out-ranges** you (4 cells vs 3). Flank it through the pillars' blind spots. The lift needs two keys. | Overclocked emitter: 24-tick cooldown |
-|    4 | **Core Vault**     | The **Warden** is shielded until both pylons are overloaded. Break it, take the core, survive the lockdown.            | Penetrator rounds: 15 damage per shot |
+|    4 | **Core Vault**     | The **Warden** is shielded until both pylons are overloaded. Break it, take the core, survive the lockdown.           | Penetrator rounds: 15 damage per shot |
 
 Optional **data caches** sit in dead ends and on patrol lanes — risk for reward. **Repair docks**
 restore full integrity once. Every sentinel, cache, deck and the core is worth points; the run
@@ -65,23 +65,23 @@ Grid is integer cells; `tileSize: 1`. Tick rate 60Hz. All AI is a pure function 
 
 **Operative** — `GridPosition` + `IsoActor` + `Health` + `Attacker`:
 
-| Tunable                  | Deck 1 | After upgrades | Consequence                                          |
-| ------------------------ | -----: | -------------: | ---------------------------------------------------- |
-| `IsoActor.speed`         |      4 |              4 | 15 ticks per cell                                    |
-| `Health`                 |     30 |       45 (max) | carried between decks; docks restore it              |
-| `Attacker.rangeCells`    |      3 |              3 | Chebyshev, with line of sight                        |
-| `Attacker.damage`        |     10 |             15 | per shot                                             |
-| `Attacker.cooldownTicks` |     30 |             24 | ticks between shots                                  |
+| Tunable                  | Deck 1 | After upgrades | Consequence                             |
+| ------------------------ | -----: | -------------: | --------------------------------------- |
+| `IsoActor.speed`         |      4 |              4 | 15 ticks per cell                       |
+| `Health`                 |     30 |       45 (max) | carried between decks; docks restore it |
+| `Attacker.rangeCells`    |      3 |              3 | Chebyshev, with line of sight           |
+| `Attacker.damage`        |     10 |             15 | per shot                                |
+| `Attacker.cooldownTicks` |     30 |             24 | ticks between shots                     |
 
 **Sentinels** — every one is tagged `Guard` and carries a `Sentry` (detection radius, bounty, and
 an optional door it unlocks when it falls). Kinds:
 
-| Kind           | Example            | Behaviour                                                                                                     |
-| -------------- | ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Patrol         | `guard`, `aisle-*` | Walks a clockwork `PatrolRoute` (ping-pong or loop, N ticks per cell, staggered by `offsetTicks`).            |
-| Turret         | `gallery-turret`   | No `IsoActor`: never moves. Range and detection 4 — one more than the operative's weapon.                     |
-| Warden (boss)  | `warden`           | `Shielded`: hits are absorbed (`shield.deflected`) until every `pylon` on the deck is overloaded.             |
-| Reserve        | `reserve-*`        | `Dormant`: blind until the core's lockdown or a hit wakes it.                                                 |
+| Kind          | Example            | Behaviour                                                                                          |
+| ------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| Patrol        | `guard`, `aisle-*` | Walks a clockwork `PatrolRoute` (ping-pong or loop, N ticks per cell, staggered by `offsetTicks`). |
+| Turret        | `gallery-turret`   | No `IsoActor`: never moves. Range and detection 4 — one more than the operative's weapon.          |
+| Warden (boss) | `warden`           | `Shielded`: hits are absorbed (`shield.deflected`) until every `pylon` on the deck is overloaded.  |
+| Reserve       | `reserve-*`        | `Dormant`: blind until the core's lockdown or a hit wakes it.                                      |
 
 - **Detection** — a watchful sentinel turns `Hostile` when the operative is within `Sentry.detect`
   (Chebyshev) **and** in clear sight. Sealed doors block sight as well as movement, so nothing
@@ -102,16 +102,20 @@ mutated grid. Earlier keys report `door.keyed`.
 and `exit` (the final uplink).
 
 **Decks** — deck 1 is the scene as authored. Decks 2–4 are authored in the scene's
-`vault.decks` resource in the scene file's own entity shape, validated up front by the content
-loader in the plugin's `init`, and instantiated when the lift arrives. Loading a deck despawns
-the previous deck's `DeckMember` entities, replaces `IsoGrid` and the baked `NavGrid` in place,
-puts the operative on the deck's spawn with no orders, and installs the deck's upgrade. Every
+`vault.decks` resource in the scene file's own entity shape. The plugin's `init` validates them
+with the content loader and instantiates every one of them before tick 0, **stowed**: a `Stowed`
+entity keeps its name and data but has no `GridPosition` / `Transform`, so no mode or game query,
+picker or renderer sees it, while presentation can still bind every name before its first mount.
+Loading a deck stows the current deck's `DeckMember` entities, brings the next deck's onto the
+board, replaces `IsoGrid` and the baked `NavGrid` in place, puts the operative on the deck's spawn
+with no orders, and installs the deck's upgrade. A recovered cache is stowed for good. Every
 sentinel and prop must be listed in `SENTINEL_ROSTER` / `PROP_ROSTER`, because its per-entity
 presentation beats (`sentinel.<name>.*`, `prop.<name>`) are declared from those lists.
 
 **Backups (reboots)** — on decks 2–4 the operative has two backup operatives. A fall emits
 `operative.downed`; 120 ticks later the deck restarts from the checkpoint taken on arrival
-(health, caches, sentinels and score), minus 1000 points (`operative.rebooted`). With no
+(health, caches, sentinels and score), minus 1000 points (`operative.rebooted`): the deck's
+entities are re-authored from its spec, so sentinels, locks and caches are all fresh. With no
 backups left — or anywhere on the Intake — the run ends with `player.died`.
 
 **Score and rank** — caches 500, sentinels their bounty (300; turret 600; Warden 1500), each
@@ -159,25 +163,25 @@ Deck 1 · Intake            Deck 2 · Cold Aisles       Deck 3 · Turret Gallery
 Mode events (`move.ordered`, `attack.ordered`, `path.resolved`, `path.blocked`, `cell.entered`,
 `attack.fired`, `enemy.damaged`, `enemy.killed`, `damage.taken`, `trigger.entered`) plus:
 
-| Event                                           | Payload                                                      | When                                                    |
-| ----------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
-| `guard.alerted`                                 | `{ tick, name }`                                             | a sentinel turns hostile                                |
-| `route.denied`                                  | `{ x, y, tick }`                                             | the operative's own order has no route                  |
-| `switch.activated` / `door.keyed` / `door.opened` | `{ name }` / `{ name, locks }` / `{ name }`                | consoles and shutters                                   |
-| `data.recovered`                                | `{ name, caches, cachesTotal }`                              | a cache is picked up                                    |
-| `operative.repaired`                            | `{ amount, health }`                                         | a dock restores integrity                               |
-| `sentinel.down`                                 | `{ name, bounty, sentinelsDown }`                            | the operative fells a sentinel                          |
-| `pylon.overloaded` / `warden.exposed`           | `{ name, remaining }` / `{ name }`                           | the Warden's shield falls                               |
-| `shield.deflected`                              | `{ name }`                                                   | a shielded sentinel absorbs a hit                       |
-| `warden.destroyed` / `core.secured`             | `{ tick }`                                                   | boss and core milestones                                |
-| `lockdown.started`                              | `{ tick, reserves }`                                         | the core wakes the reserves                             |
-| `deck.cleared` / `deck.entered`                 | `{ deck, title, tick, … }`                                   | lift reached / next deck loaded                         |
-| `deck<N>.cleared` / `deck<N>.entered`           | `{ tick }`                                                   | per-deck milestones (HUD steps, captions)               |
-| `upgrade.installed`                             | `{ label }`                                                  | arrival upgrade                                         |
-| `operative.downed` / `operative.rebooted`       | `{ tick, reboots }` / `{ deck, reboots, tick }`              | a backup is spent / the deck restarts                   |
-| `sentinel.<name>.alerted\|fired\|struck\|down`  | `{ tick }`                                                   | per-sentinel presentation beats                         |
-| `prop.<name>`                                   | `{ tick }`                                                   | a console, door, lift, dock, pylon or core does its job |
-| `player.died` / `mission.completed`             | `{ cause, tick }` / `{ tick, score, rank, … }`               | lose / win                                              |
+| Event                                             | Payload                                         | When                                                    |
+| ------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------- |
+| `guard.alerted`                                   | `{ tick, name }`                                | a sentinel turns hostile                                |
+| `route.denied`                                    | `{ x, y, tick }`                                | the operative's own order has no route                  |
+| `switch.activated` / `door.keyed` / `door.opened` | `{ name }` / `{ name, locks }` / `{ name }`     | consoles and shutters                                   |
+| `data.recovered`                                  | `{ name, caches, cachesTotal }`                 | a cache is picked up                                    |
+| `operative.repaired`                              | `{ amount, health }`                            | a dock restores integrity                               |
+| `sentinel.down`                                   | `{ name, bounty, sentinelsDown }`               | the operative fells a sentinel                          |
+| `pylon.overloaded` / `warden.exposed`             | `{ name, remaining }` / `{ name }`              | the Warden's shield falls                               |
+| `shield.deflected`                                | `{ name }`                                      | a shielded sentinel absorbs a hit                       |
+| `warden.destroyed` / `core.secured`               | `{ tick }`                                      | boss and core milestones                                |
+| `lockdown.started`                                | `{ tick, reserves }`                            | the core wakes the reserves                             |
+| `deck.cleared` / `deck.entered`                   | `{ deck, title, tick, … }`                      | lift reached / next deck loaded                         |
+| `deck<N>.cleared` / `deck<N>.entered`             | `{ tick }`                                      | per-deck milestones (HUD steps, captions)               |
+| `upgrade.installed`                               | `{ label }`                                     | arrival upgrade                                         |
+| `operative.downed` / `operative.rebooted`         | `{ tick, reboots }` / `{ deck, reboots, tick }` | a backup is spent / the deck restarts                   |
+| `sentinel.<name>.alerted\|fired\|struck\|down`    | `{ tick }`                                      | per-sentinel presentation beats                         |
+| `prop.<name>`                                     | `{ tick }`                                      | a console, door, lift, dock, pylon or core does its job |
+| `player.died` / `mission.completed`               | `{ cause, tick }` / `{ tick, score, rank, … }`  | lose / win                                              |
 
 ## Presentation
 
@@ -220,13 +224,13 @@ back rather than counting it twice, and script parity.
 
 ## What this game proves about the engine
 
-| Game element                   | Engine capability exercised                                                 |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| Winding routes on every deck   | Grid pathfinding around single-tile gaps (not a straight line)              |
-| `click` on ground / sentinel   | Pointer input → `MoveOrder` / `AttackOrder` (ADR-0004 iso path)             |
-| Patrols, turrets, chases       | Deterministic AI as a pure function of tick; LOS checks; pursuit            |
-| Cooldown firefights            | Shared `Health`, `Attacker` cadence, `enemy.killed` + `damage.taken`        |
-| Shutters, keys, cages          | `Blocking` mutation forcing pathfinding **re-resolution**                   |
-| Four decks on one footprint    | Whole-grid `NavGrid` swaps mid-run; content instantiated from scene data    |
-| Backups                        | Checkpoint restore without a scene reload; one-shot latches reset honestly  |
-| `hashEquals` + trajectory      | Byte-identical determinism over a ~4,000-tick run (ADR-0001)                |
+| Game element                 | Engine capability exercised                                                |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| Winding routes on every deck | Grid pathfinding around single-tile gaps (not a straight line)             |
+| `click` on ground / sentinel | Pointer input → `MoveOrder` / `AttackOrder` (ADR-0004 iso path)            |
+| Patrols, turrets, chases     | Deterministic AI as a pure function of tick; LOS checks; pursuit           |
+| Cooldown firefights          | Shared `Health`, `Attacker` cadence, `enemy.killed` + `damage.taken`       |
+| Shutters, keys, cages        | `Blocking` mutation forcing pathfinding **re-resolution**                  |
+| Four decks on one footprint  | Whole-grid `NavGrid` swaps mid-run; content instantiated from scene data   |
+| Backups                      | Checkpoint restore without a scene reload; one-shot latches reset honestly |
+| `hashEquals` + trajectory    | Byte-identical determinism over a ~4,000-tick run (ADR-0001)               |

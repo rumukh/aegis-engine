@@ -51,10 +51,7 @@
           "entities": [
             {
               "id": "aisle-west",
-              "tags": [
-                "Guard",
-                "Patrol"
-              ],
+              "tags": ["Guard", "Patrol"],
               "components": {
                 "GridPosition": {
                   "cellX": 2,
@@ -108,10 +105,7 @@
             },
             {
               "id": "aisle-east",
-              "tags": [
-                "Guard",
-                "Patrol"
-              ],
+              "tags": ["Guard", "Patrol"],
               "components": {
                 "GridPosition": {
                   "cellX": 6,
@@ -165,9 +159,7 @@
             },
             {
               "id": "aisles-door",
-              "tags": [
-                "Blocking"
-              ],
+              "tags": ["Blocking"],
               "components": {
                 "GridPosition": {
                   "cellX": 1,
@@ -319,9 +311,7 @@
           "entities": [
             {
               "id": "gallery-turret",
-              "tags": [
-                "Guard"
-              ],
+              "tags": ["Guard"],
               "components": {
                 "GridPosition": {
                   "cellX": 7,
@@ -348,10 +338,7 @@
             },
             {
               "id": "gallery-sentinel",
-              "tags": [
-                "Guard",
-                "Patrol"
-              ],
+              "tags": ["Guard", "Patrol"],
               "components": {
                 "GridPosition": {
                   "cellX": 1,
@@ -405,9 +392,7 @@
             },
             {
               "id": "gallery-door",
-              "tags": [
-                "Blocking"
-              ],
+              "tags": ["Blocking"],
               "components": {
                 "GridPosition": {
                   "cellX": 1,
@@ -584,11 +569,7 @@
           "entities": [
             {
               "id": "warden",
-              "tags": [
-                "Guard",
-                "Patrol",
-                "Shielded"
-              ],
+              "tags": ["Guard", "Patrol", "Shielded"],
               "components": {
                 "GridPosition": {
                   "cellX": 5,
@@ -642,10 +623,7 @@
             },
             {
               "id": "reserve-north",
-              "tags": [
-                "Guard",
-                "Dormant"
-              ],
+              "tags": ["Guard", "Dormant"],
               "components": {
                 "GridPosition": {
                   "cellX": 9,
@@ -676,10 +654,7 @@
             },
             {
               "id": "reserve-south",
-              "tags": [
-                "Guard",
-                "Dormant"
-              ],
+              "tags": ["Guard", "Dormant"],
               "components": {
                 "GridPosition": {
                   "cellX": 8,
@@ -710,9 +685,7 @@
             },
             {
               "id": "core-cage",
-              "tags": [
-                "Blocking"
-              ],
+              "tags": ["Blocking"],
               "components": {
                 "GridPosition": {
                   "cellX": 9,
@@ -726,9 +699,7 @@
             },
             {
               "id": "uplink-door",
-              "tags": [
-                "Blocking"
-              ],
+              "tags": ["Blocking"],
               "components": {
                 "GridPosition": {
                   "cellX": 9,
@@ -905,10 +876,7 @@
   "entities": [
     {
       "id": "operative",
-      "tags": [
-        "Operative",
-        "Controlled"
-      ],
+      "tags": ["Operative", "Controlled"],
       "components": {
         "GridPosition": {
           "cellX": 1,
@@ -933,11 +901,7 @@
     },
     {
       "id": "guard",
-      "tags": [
-        "Guard",
-        "Patrol",
-        "DeckMember"
-      ],
+      "tags": ["Guard", "Patrol", "DeckMember"],
       "components": {
         "GridPosition": {
           "cellX": 1,
@@ -983,10 +947,7 @@
     },
     {
       "id": "vault-door",
-      "tags": [
-        "Blocking",
-        "DeckMember"
-      ],
+      "tags": ["Blocking", "DeckMember"],
       "components": {
         "GridPosition": {
           "cellX": 4,
@@ -1000,9 +961,7 @@
     },
     {
       "id": "security-switch",
-      "tags": [
-        "DeckMember"
-      ],
+      "tags": ["DeckMember"],
       "components": {
         "Trigger": {
           "kind": "switch",
@@ -1028,9 +987,7 @@
     },
     {
       "id": "vault-exit",
-      "tags": [
-        "DeckMember"
-      ],
+      "tags": ["DeckMember"],
       "components": {
         "Trigger": {
           "kind": "lift",
@@ -1053,9 +1010,7 @@
     },
     {
       "id": "intake-cache-alcove",
-      "tags": [
-        "DeckMember"
-      ],
+      "tags": ["DeckMember"],
       "components": {
         "Trigger": {
           "kind": "cache",
@@ -1078,9 +1033,7 @@
     },
     {
       "id": "intake-cache-nook",
-      "tags": [
-        "DeckMember"
-      ],
+      "tags": ["DeckMember"],
       "components": {
         "Trigger": {
           "kind": "cache",

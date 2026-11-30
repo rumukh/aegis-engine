@@ -148,6 +148,7 @@ const GAMES = [
       'SealedDoor',
       'Sentry',
       'Shielded',
+      'Stowed',
       'VaultStatus',
     ],
     resources: ['IsoGrid', 'NavGrid', 'vault.decks'],
@@ -377,7 +378,9 @@ describe('aegis describe: built CLI acceptance', () => {
       expect(data.components.map((c) => c.id)).toEqual(
         [...BASE_COMPONENTS, ...game.stock.components, ...game.components].sort(),
       );
-      expect(data.resources.ids).toEqual('resources' in game ? game.resources : game.stock.resources);
+      expect(data.resources.ids).toEqual(
+        'resources' in game ? game.resources : game.stock.resources,
+      );
       expect(data.systems.order.map((s) => s.name)).toEqual(game.systems);
       expect(data.systems.unresolved).toEqual([]);
       expect(data.prefabs).toEqual({ catalog: [], declared: false, expanded: false });

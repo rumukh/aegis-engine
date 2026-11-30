@@ -38,7 +38,8 @@ export function routeCells(waypoints: readonly Cell[], closed = false): Cell[] {
 /** The cell a route places its sentinel on at deck time `ticks`. */
 export function routeCell(route: PatrolRouteData, ticks: number): Cell {
   const cells = routeCells(route.waypoints, route.mode === 'loop');
-  if (cells.length === 0) throw new Error('[server-vault] A patrol route needs at least one waypoint.');
+  if (cells.length === 0)
+    throw new Error('[server-vault] A patrol route needs at least one waypoint.');
   if (cells.length === 1) return { ...cells[0]! };
   const period = route.mode === 'loop' ? cells.length : 2 * (cells.length - 1);
   const t = ticks + route.offsetTicks;

@@ -103,12 +103,7 @@ export const SealedDoor: ComponentType<SealedDoorData> = defineComponent<SealedD
 
 /** The run's phase. */
 export type VaultPhase =
-  | 'infiltrate'
-  | 'descending'
-  | 'lockdown'
-  | 'rebooting'
-  | 'extracted'
-  | 'failed';
+  'infiltrate' | 'descending' | 'lockdown' | 'rebooting' | 'extracted' | 'failed';
 
 /** Data of {@link VaultStatus}: the whole run's progress, read by systems, the HUD and tests. */
 export interface VaultStatusData {
