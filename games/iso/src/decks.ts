@@ -14,6 +14,7 @@ import type { SceneContext } from '@aegis/harness';
 import {
   Attacker,
   AttackOrder,
+  Blocking,
   buildNavGrid,
   Controlled,
   GridPosition,
@@ -27,7 +28,7 @@ import {
 import type { Cell } from '@aegis/mode-iso';
 import { DeckMember, GAME_COMPONENTS, Guard, VaultStatus } from './components.js';
 import type { VaultStatusData } from './components.js';
-import { SENTINEL_ROSTER } from './events.js';
+import { PROP_ROSTER, SENTINEL_ROSTER } from './events.js';
 
 /** An entity authored for a lower deck, in the scene file's own entity shape. */
 export interface DeckEntitySpec {
@@ -142,6 +143,10 @@ function countSpecs(specs: readonly DeckEntitySpec[], test: (spec: DeckEntitySpe
 const isSentinel = (spec: DeckEntitySpec): boolean => spec.tags?.includes('Guard') === true;
 const isCache = (spec: DeckEntitySpec): boolean =>
   (spec.components?.['Trigger'] as { kind?: unknown } | undefined)?.kind === 'cache';
+/** Trigger kinds whose entity has a one-shot `prop.<name>` beat. */
+const PROP_KINDS = ['switch', 'lift', 'exit', 'repair', 'pylon', 'core'];
+const isProp = (trigger: { kind?: unknown } | undefined): boolean =>
+  typeof trigger?.kind === 'string' && PROP_KINDS.includes(trigger.kind);
 
 /**
  * Validate every lower deck up front and seed the run's totals. Runs in the plugin's `init`, so a
@@ -174,13 +179,34 @@ export function initVault(world: World): void {
     return validateScene(scene, { ...deckContext(), file: `vault.decks[${i + 1}]` }).diagnostics;
   });
   if (diagnostics.some((d) => d.severity === 'error')) throw new DiagnosticError(diagnostics);
-  for (const spec of config.decks.slice(1).flatMap((deck) => deck.entities ?? [])) {
-    if (isSentinel(spec) && !(SENTINEL_ROSTER as readonly string[]).includes(spec.id))
+  const lower = config.decks.slice(1).flatMap((deck) => deck.entities ?? []);
+  const authored = [
+    ...world
+      .query({ has: [DeckMember, Name] })
+      .views()
+      .map((view) => ({
+        id: view.get(Name).value,
+        sentinel: view.has(Guard),
+        prop: view.has(Blocking) || isProp(view.tryGet(Trigger) as { kind?: unknown } | undefined),
+      })),
+    ...lower.map((spec) => ({
+      id: spec.id,
+      sentinel: isSentinel(spec),
+      prop:
+        spec.tags?.includes('Blocking') === true ||
+        isProp(spec.components?.['Trigger'] as { kind?: unknown } | undefined),
+    })),
+  ];
+  for (const entity of authored) {
+    if (entity.sentinel && !(SENTINEL_ROSTER as readonly string[]).includes(entity.id))
       throw new Error(
-        `[server-vault] Sentinel "${spec.id}" is not in SENTINEL_ROSTER, so its beats are undeclared.`,
+        `[server-vault] Sentinel "${entity.id}" is not in SENTINEL_ROSTER, so its beats are undeclared.`,
+      );
+    if (entity.prop && !(PROP_ROSTER as readonly string[]).includes(entity.id))
+      throw new Error(
+        `[server-vault] Prop "${entity.id}" is not in PROP_ROSTER, so its beat is undeclared.`,
       );
   }
-  const lower = config.decks.slice(1).flatMap((deck) => deck.entities ?? []);
   status.deck = 1;
   status.decks = config.decks.length;
   status.deckTitle = config.decks[0]!.title;

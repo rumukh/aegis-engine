@@ -91,6 +91,36 @@
       "sha256": "0ee443ae20969d5717b4dec177e5e80acb96b989ab893e3ac3e506265b4ad380"
     },
     {
+      "file": "data-chime.wav",
+      "bytes": 24740,
+      "sha256": "175aef04d417b830f23948843afc93652c65d81933a7c2d4cae49f986c965f4b"
+    },
+    {
+      "file": "repair-hum.wav",
+      "bytes": 39734,
+      "sha256": "478f3a94cfd79e2579527ba749741fbb3834a0727f7403e24940f2e2f9977f96"
+    },
+    {
+      "file": "deck-clear.wav",
+      "bytes": 46350,
+      "sha256": "67af0bba9b05bb9767cbc8b805771061b8f5bd7b74122af95367b804fa0bd8d8"
+    },
+    {
+      "file": "lockdown.wav",
+      "bytes": 52964,
+      "sha256": "28f899cb54358ad8e5fb6b79567744a084bdf52f24c5e6437f117064e53b163a"
+    },
+    {
+      "file": "shield-down.wav",
+      "bytes": 31796,
+      "sha256": "f82a3e76b4970de27f2dbc8d09d4c9b379a0d0cc05de2b4d80c8615374d85061"
+    },
+    {
+      "file": "vault-cracked.wav",
+      "bytes": 105884,
+      "sha256": "0644b16ae6fbdbfc6b1f5ca3d85a23a45b6720125244d7528cf98008f4c3b58f"
+    },
+    {
       "file": "operative.gltf",
       "bytes": 230759,
       "sha256": "585a16c902278ebd7f1b53e6267f0176f3192a880f036d2749167b41d3c21d00",
@@ -160,6 +190,42 @@
       "units": "One unit is one navigation cell. +Y up; actors face +Z; origin at feet.",
       "triangles": 1658,
       "primitives": 3,
+      "source": "source/generate.mjs"
+    },
+    {
+      "file": "data-cache.gltf",
+      "bytes": 28389,
+      "sha256": "788dbb17d517d0eb738b8d5a74230250a5974e1b1c0b3e630e8023bc298d0ba1",
+      "units": "One unit is one navigation cell. +Y up; actors face +Z; origin at feet.",
+      "triangles": 180,
+      "primitives": 2,
+      "source": "source/generate.mjs"
+    },
+    {
+      "file": "repair-dock.gltf",
+      "bytes": 54147,
+      "sha256": "9b0b3f3ee0dcad17d93bccfcd65fc23c698f8c5bc98e5b863b7d45fa55cd93d3",
+      "units": "One unit is one navigation cell. +Y up; actors face +Z; origin at feet.",
+      "triangles": 404,
+      "primitives": 2,
+      "source": "source/generate.mjs"
+    },
+    {
+      "file": "shield-pylon.gltf",
+      "bytes": 31587,
+      "sha256": "a7a52795cab12daf7fa658b3c56e97dc32ec36d10b590461f604dea4679952c0",
+      "units": "One unit is one navigation cell. +Y up; actors face +Z; origin at feet.",
+      "triangles": 212,
+      "primitives": 2,
+      "source": "source/generate.mjs"
+    },
+    {
+      "file": "vault-core.gltf",
+      "bytes": 51687,
+      "sha256": "1b42e1fb2e41200849be19f6804606e4b2812cd25cce1d01c167a221c0699d2b",
+      "units": "One unit is one navigation cell. +Y up; actors face +Z; origin at feet.",
+      "triangles": 388,
+      "primitives": 2,
       "source": "source/generate.mjs"
     },
     {

@@ -66,6 +66,7 @@ import {
   OPERATIVE_REBOOTED,
   OPERATIVE_REPAIRED,
   PLAYER_DIED,
+  propEvent,
   PYLON_OVERLOADED,
   ROUTE_DENIED,
   SENTINEL_DOWN,
@@ -185,6 +186,7 @@ function releaseLock(world: World, doorName: string): void {
   world.remove(door, Blocking);
   const opened: NamedEvent = { name: doorName };
   world.events.emit(DOOR_OPENED, opened);
+  world.events.emit(propEvent(doorName), { tick: world.tick });
 }
 
 /** Untriggered triggers of `kind` on the current deck. */
@@ -391,6 +393,7 @@ export const combatFeedbackSystem: System = {
         status.sentinelsDown += 1;
         status.score += bounty;
       }
+      if (name !== null) world.events.emit(sentinelEvent(name, 'down'), { tick });
       world.events.emit(SENTINEL_DOWN, {
         name,
         bounty,
@@ -447,6 +450,8 @@ export const objectiveSystem: System = {
       const { kind, name } = ev.data;
       const trigger = ev.data.entity as Entity;
       const door = typeof ev.data.data?.['door'] === 'string' ? ev.data.data['door'] : '';
+      if (name !== null && kind !== 'cache' && kind !== 'repair')
+        world.events.emit(propEvent(name), { tick });
       if (kind === 'switch') {
         world.events.emit(SWITCH_ACTIVATED, { name });
         if (door !== '') releaseLock(world, door);
@@ -466,6 +471,7 @@ export const objectiveSystem: System = {
         hp.current = hp.max;
         world.add(trigger, Triggered);
         world.events.emit(OPERATIVE_REPAIRED, { amount, health: hp.current });
+        if (name !== null) world.events.emit(propEvent(name), { tick });
       } else if (kind === 'pylon') {
         const remaining = pending(world, 'pylon');
         world.events.emit(PYLON_OVERLOADED, { name, remaining });

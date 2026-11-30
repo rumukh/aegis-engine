@@ -77,11 +77,44 @@ export const SENTINEL_ROSTER = [
   'reserve-south',
 ] as const;
 
-/** Per-sentinel beats: it noticed the operative, fired, or was struck. */
-export type SentinelBeat = 'alerted' | 'fired' | 'struck';
+/** Per-sentinel beats: it noticed the operative, fired, was struck, or fell. */
+export type SentinelBeat = 'alerted' | 'fired' | 'struck' | 'down';
 /** `sentinel.<name>.<beat>`. */
 export function sentinelEvent(name: string, beat: SentinelBeat): string {
   return `sentinel.${name}.${beat}`;
+}
+
+/**
+ * Every console, shutter, lift, dock, pylon and core the decks may hold. Each gets one
+ * `prop.<name>` beat the moment it does its job (keyed, opened, reached, spent, overloaded,
+ * downloaded), so its own model can play its own one-shot clip. The deck loader refuses a prop
+ * that is not listed here.
+ */
+export const PROP_ROSTER = [
+  'security-switch',
+  'vault-door',
+  'vault-exit',
+  'aisles-console',
+  'aisles-door',
+  'aisles-lift',
+  'aisles-dock',
+  'gallery-console-north',
+  'gallery-console-south',
+  'gallery-door',
+  'gallery-lift',
+  'gallery-dock',
+  'pylon-west',
+  'pylon-east',
+  'core-cage',
+  'vault-core',
+  'uplink-door',
+  'vault-uplink',
+  'core-dock',
+] as const;
+
+/** `prop.<name>`: the named prop just did its job. */
+export function propEvent(name: string): string {
+  return `prop.${name}`;
 }
 
 /** Payload of {@link GUARD_ALERTED}. */
@@ -176,8 +209,9 @@ export function vaultEventDeclarations(): Record<string, ValueSchema> {
     declarations[deckEnteredEvent(deck)] = tick;
   }
   for (const name of SENTINEL_ROSTER) {
-    for (const beat of ['alerted', 'fired', 'struck'] as const)
+    for (const beat of ['alerted', 'fired', 'struck', 'down'] as const)
       declarations[sentinelEvent(name, beat)] = tick;
   }
+  for (const name of PROP_ROSTER) declarations[propEvent(name)] = tick;
   return declarations;
 }

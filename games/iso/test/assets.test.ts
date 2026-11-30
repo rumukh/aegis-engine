@@ -13,23 +13,33 @@ const FILES = [
   'access-console.gltf',
   'access-granted.wav',
   'armor-hit.wav',
+  'data-cache.gltf',
+  'data-chime.wav',
+  'deck-clear.wav',
   'deck-panel.png',
   'extraction-pad.gltf',
   'extraction.wav',
   'guard-alert.wav',
+  'lockdown.wav',
   'operative.gltf',
   'partition-panel.png',
   'provenance.json',
   'pulse-shot.wav',
+  'repair-dock.gltf',
+  'repair-hum.wav',
   'route-denied.wav',
   'sentinel.gltf',
   'server-emission.png',
   'server-face.png',
   'server-rack.gltf',
   'service-partition.gltf',
+  'shield-down.wav',
+  'shield-pylon.gltf',
   'terminal-active.png',
   'terminal-locked.png',
   'vault-air.wav',
+  'vault-core.gltf',
+  'vault-cracked.wav',
   'vault-door.gltf',
   'vault-icons.svg',
   'vault-mark.png',
@@ -143,13 +153,13 @@ describe('Server Vault original presentation assets', () => {
       );
       total += actual.length;
     }
-    expect(total).toBeLessThan(1_500_000);
+    expect(total).toBeLessThan(2_500_000);
     const provenance = JSON.parse(readFileSync(join(ROOT, 'provenance.json'), 'utf8')) as {
       license: string;
       assets: { file: string; bytes: number; sha256: string }[];
     };
     expect(provenance.license).toBe('MIT');
-    expect(provenance.assets).toHaveLength(24);
+    expect(provenance.assets).toHaveLength(34);
     for (const asset of provenance.assets) {
       const bytes = readFileSync(join(ROOT, asset.file));
       expect(bytes.length).toBe(asset.bytes);
@@ -195,8 +205,8 @@ describe('Server Vault original presentation assets', () => {
       }
     }
     expect(triangles).toBeGreaterThan(3_000);
-    expect(triangles).toBeLessThan(8_000);
-    expect(primitives).toBeLessThanOrEqual(48);
+    expect(triangles).toBeLessThan(10_000);
+    expect(primitives).toBeLessThanOrEqual(64);
   });
 
   it('keeps tactical partitions and shutter geometry below the half-cell occlusion bound', () => {
@@ -288,6 +298,19 @@ describe('Server Vault original presentation assets', () => {
     const scale = values(pad, extract.samplers[0]!.output);
     expect(scale.slice(0, 3)).toEqual([0, 0, 0]);
     expect(scale.at(-2)).toBeGreaterThan(1);
+    // The descent's props: each consumed objective visibly spends itself.
+    for (const [file, clip, node] of [
+      ['repair-dock.gltf', 'spent', 'repair-cross'],
+      ['shield-pylon.gltf', 'overload', 'emitter'],
+      ['vault-core.gltf', 'download', 'core-crystal'],
+    ] as const) {
+      const gltf = model(file);
+      const animation = gltf.animations!.find((candidate) => candidate.name === clip)!;
+      expect(gltf.nodes[animation.channels[0]!.target.node]!.name).toBe(node);
+      expect(values(gltf, animation.samplers[0]!.output).slice(-3)).toEqual([0, 0, 0]);
+    }
+    const cache = model('data-cache.gltf');
+    expect(cache.animations!.map((clip) => clip.name)).toEqual(['hover']);
   });
 
   it('keeps every authored death pose on the floor instead of burying the body', () => {
