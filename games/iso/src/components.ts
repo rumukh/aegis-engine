@@ -26,6 +26,29 @@ export const Shielded: ComponentType<Tag> = defineTag('Shielded');
 /** Content that belongs to the current deck and is cleared when the operative descends. */
 export const DeckMember: ComponentType<Tag> = defineTag('DeckMember');
 
+/** Data of {@link Stowed}: where a deck entity stands while its deck is not the current one. */
+export interface StowedData {
+  /** The deck (1-based) the entity belongs to. */
+  deck: number;
+  /** A recovered cache: stays stowed for good (a reboot re-authors the whole deck instead). */
+  consumed: boolean;
+  /** Its authored `GridPosition` cell, or `null` for a `Transform`-placed trigger. */
+  cell: { x: number; y: number } | null;
+  /** Its authored `Transform` position, or `null` for a grid actor or door. */
+  position: { x: number; y: number; z: number } | null;
+}
+
+/**
+ * A deck entity that is off the board: every deck's entities exist from tick 0 — presentation
+ * binds them by name before the first mount — but only the current deck's stand on the grid.
+ * Stowing removes the entity's `GridPosition` / `Transform`, which takes it out of every mode
+ * and game query (sight, pathing, triggers, picking, drawing) without destroying its identity.
+ */
+export const Stowed: ComponentType<StowedData> = defineComponent<StowedData>({
+  id: 'Stowed',
+  defaults: () => ({ deck: 1, consumed: false, cell: null, position: null }),
+});
+
 /** Data of {@link PatrolRoute}: a clockwork walk that is a pure function of deck time. */
 export interface PatrolRouteData {
   /**
@@ -162,6 +185,7 @@ export const GAME_COMPONENTS: readonly ComponentType<unknown>[] = [
   Dormant,
   Shielded,
   DeckMember,
+  Stowed,
   PatrolRoute,
   Sentry,
   SealedDoor,

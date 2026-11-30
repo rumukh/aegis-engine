@@ -5,7 +5,7 @@
  * pathfinder reads `NavGrid` every tick, so routes, sight and combat all follow the new deck.
  * @packageDocumentation
  */
-import { createSchedule, defineResource, DiagnosticError, Name } from '@aegis/core';
+import { createSchedule, defineResource, DiagnosticError, Name, Transform } from '@aegis/core';
 import type { Entity, ResourceType, World } from '@aegis/core';
 import { Dead, Health, instantiateScene, Trigger, validateScene } from '@aegis/content';
 import type { SceneFile, ValueSchema } from '@aegis/content';
@@ -26,7 +26,7 @@ import {
   NavGrid,
 } from '@aegis/mode-iso';
 import type { Cell } from '@aegis/mode-iso';
-import { DeckMember, GAME_COMPONENTS, Guard, VaultStatus } from './components.js';
+import { DeckMember, GAME_COMPONENTS, Guard, Stowed, VaultStatus } from './components.js';
 import type { VaultStatusData } from './components.js';
 import { PROP_ROSTER, SENTINEL_ROSTER } from './events.js';
 
@@ -137,12 +137,7 @@ export function operativeOf(world: World): Entity | undefined {
 }
 
 /** How many of `spec`'s entities carry `tag`, or are triggers of `kind`. */
-function countSpecs(specs: readonly DeckEntitySpec[], test: (spec: DeckEntitySpec) => boolean) {
-  return specs.filter(test).length;
-}
 const isSentinel = (spec: DeckEntitySpec): boolean => spec.tags?.includes('Guard') === true;
-const isCache = (spec: DeckEntitySpec): boolean =>
-  (spec.components?.['Trigger'] as { kind?: unknown } | undefined)?.kind === 'cache';
 /** Trigger kinds whose entity has a one-shot `prop.<name>` beat. */
 const PROP_KINDS = ['switch', 'lift', 'exit', 'repair', 'pylon', 'core'];
 const isProp = (trigger: { kind?: unknown } | undefined): boolean =>
@@ -207,23 +202,76 @@ export function initVault(world: World): void {
         `[server-vault] Prop "${entity.id}" is not in PROP_ROSTER, so its beat is undeclared.`,
       );
   }
+  // Every lower deck's entities exist from tick 0 — presentation binds by name before the first
+  // mount — but stand off the board until their deck is loaded.
+  for (let deck = 2; deck <= config.decks.length; deck++) stow(world, spawnDeck(world, deck), deck);
   status.deck = 1;
   status.decks = config.decks.length;
   status.deckTitle = config.decks[0]!.title;
   status.deckStartTick = 0;
-  status.cachesTotal =
-    world
-      .query({ has: [Trigger] })
-      .views()
-      .filter((view) => (view.get(Trigger) as { kind: string }).kind === 'cache').length +
-    countSpecs(lower, isCache);
-  status.sentinelsTotal = world.query({ has: [Guard] }).count() + countSpecs(lower, isSentinel);
+  status.cachesTotal = world
+    .query({ has: [Trigger] })
+    .views()
+    .filter((view) => (view.get(Trigger) as { kind: string }).kind === 'cache').length;
+  status.sentinelsTotal = world.query({ has: [Guard] }).count();
+}
+
+/** Instantiate deck `deck`'s authored entities (on the board) and return them. */
+function spawnDeck(world: World, deck: number): Entity[] {
+  const config = world.getResource(VaultDecks)!;
+  const grid = world.getResource(IsoGrid)!;
+  const scene = deckScene(config.decks[deck - 1]!, deck - 1, grid.width, grid.height);
+  const result = instantiateScene(world, { ...scene, resources: {} }, deckContext());
+  if (!result.ok) throw new DiagnosticError(result.diagnostics);
+  const entities = Object.values(result.entities);
+  for (const entity of entities) world.add(entity, DeckMember);
+  return entities;
+}
+
+/** Take `entities` off the board, remembering where they stand. */
+export function stow(world: World, entities: readonly Entity[], deck: number, consumed = false): void {
+  for (const entity of entities) {
+    const grid = world.get(entity, GridPosition);
+    const transform = world.get(entity, Transform);
+    world.add(entity, Stowed, {
+      deck,
+      consumed,
+      cell: grid === undefined ? null : { x: grid.cellX, y: grid.cellY },
+      position: transform === undefined ? null : { ...transform.position },
+    });
+    world.remove(entity, GridPosition);
+    world.remove(entity, Transform);
+    world.remove(entity, MoveOrder);
+    world.remove(entity, AttackOrder);
+  }
+}
+
+/** The current deck's entities: deck members standing on the board. */
+export function activeDeckEntities(world: World): Entity[] {
+  return world
+    .query({ has: [DeckMember], none: [Stowed] })
+    .views()
+    .map((view) => view.entity);
+}
+
+/** Put deck `deck`'s stowed entities back where they were authored. */
+function unstow(world: World, deck: number): void {
+  for (const view of world.query({ has: [Stowed] }).views()) {
+    const stowed = view.get(Stowed);
+    if (stowed.deck !== deck || stowed.consumed) continue;
+    if (stowed.cell !== null)
+      world.add(view.entity, GridPosition, { cellX: stowed.cell.x, cellY: stowed.cell.y, progress: 0 });
+    if (stowed.position !== null)
+      world.add(view.entity, Transform, Transform.create({ position: { ...stowed.position } }));
+    world.remove(view.entity, Stowed);
+  }
 }
 
 /**
- * Load deck `deck` (1-based): clear the current deck's content, install its walls, place the
- * operative on its spawn with no orders, and instantiate its entities. A first arrival installs the
- * deck's upgrade and records the checkpoint a reboot returns to; a `reboot` restores that
+ * Load deck `deck` (1-based): stow the current deck's content, install the deck's walls, place the
+ * operative on its spawn with no orders, and bring the deck's entities onto the board. A first
+ * arrival installs the deck's upgrade and records the checkpoint a reboot returns to; a `reboot`
+ * re-authors the deck from its spec (fresh sentinels, sealed doors, every cache) and restores that
  * checkpoint instead. Returns the upgrade installed on a first arrival.
  */
 export function loadDeck(
@@ -236,11 +284,18 @@ export function loadDeck(
   const spec = config.decks[deck - 1]!;
   const grid = world.getResource(IsoGrid)!;
   const status = statusOf(world)!;
-  for (const doomed of world
-    .query({ has: [DeckMember] })
-    .views()
-    .map((view) => view.entity))
-    world.despawn(doomed);
+  if (reboot) {
+    const spent = world
+      .query({ has: [Stowed] })
+      .views()
+      .filter((view) => view.get(Stowed).deck === deck)
+      .map((view) => view.entity);
+    for (const doomed of [...activeDeckEntities(world), ...spent]) world.despawn(doomed);
+    spawnDeck(world, deck);
+  } else {
+    stow(world, activeDeckEntities(world), status.deck);
+    unstow(world, deck);
+  }
 
   const next = { width: grid.width, height: grid.height, tileSize: grid.tileSize, walls: spec.walls! };
   world.setResource(IsoGrid, next);
@@ -274,11 +329,6 @@ export function loadDeck(
       } else status.checkpoint.health = health.current;
     }
   }
-
-  const scene = deckScene(spec, deck - 1, grid.width, grid.height);
-  const result = instantiateScene(world, { ...scene, resources: {} }, deckContext());
-  if (!result.ok) throw new DiagnosticError(result.diagnostics);
-  for (const entity of Object.values(result.entities)) world.add(entity, DeckMember);
 
   if (reboot) {
     status.caches = status.checkpoint.caches;

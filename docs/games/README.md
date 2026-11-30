@@ -14,7 +14,7 @@ behaviour is a pure function of the tick.
 | Doc                                | Mode         | Game                 | Length             | The hard thing it proves                                                                                                                                                     |
 | ---------------------------------- | ------------ | -------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`platformer.md`](./platformer.md) | `platformer` | **Coyote Gap**       | ~360 ticks (~6 s)  | Gravity, tile collision, coyote/buffer timing windows, **moving-platform (non-static) collision**                                                                            |
-| [`iso.md`](./iso.md)               | `iso`        | **The Server Vault** | ~900 ticks (~15 s) | Grid **pathfinding**, click-to-move, **dynamic repath** on a mutated grid, deterministic patrol + detection, **real-time cooldown combat** (`enemy.killed` + `damage.taken`) |
+| [`iso.md`](./iso.md)               | `iso`        | **The Server Vault** | ~4,000 ticks (~67 s), four decks | Grid **pathfinding**, click-to-move, **dynamic repath** on a mutated grid, **whole-grid deck swaps**, deterministic patrol + detection, **real-time cooldown combat** (`enemy.killed` + `damage.taken`) |
 | [`fps.md`](./fps.md)               | `fps`        | **Sector Breach**    | ~560 ticks (~9 s)  | Look-**steered raycasting/hitscan**, capsule movement, **3D gravity + jump**, `Health` damage                                                                                |
 
 ## Why these three cover the engine's surface
@@ -76,7 +76,7 @@ playthroughs in a `src/*.gametest.ts`:
 | Game               | Discovery module                | Exports                                             |
 | ------------------ | ------------------------------- | --------------------------------------------------- |
 | `games/platformer` | `src/coyote-gap.gametest.ts`    | the winning run + 4 lose playthroughs               |
-| `games/iso`        | `src/server-vault.gametest.ts`  | re-exports the 2 tests defined in `server-vault.ts` |
+| `games/iso`        | `src/server-vault.gametest.ts`  | re-exports the winning run, the lose run and the reboot run from `server-vault.ts` |
 | `games/fps`        | `src/sector-breach.gametest.ts` | the winning run, the lose run, the collision probe  |
 
 They live in `src/`, not `test/`, because each game's `tsconfig.json` excludes `test/` from the

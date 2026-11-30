@@ -81,12 +81,15 @@ event-driven effects stay outside authoritative gameplay.
 [Game guide](docs/games/iso.md) ·
 [Source](games/iso)
 
-Infiltrate a security facility, engage the sentinel, authorize access and extract the data.
-The route exercises **A\* pathfinding, patrol and detection, line of sight, combat,
-blocked-path handling and a dynamically opened door**. Articulated glTF actors, low tactical
-partitions and readable console/door states keep the map legible.
+Descend the four decks of a live server vault: ambush clockwork patrols in the cold aisles,
+flank a turret that out-ranges you, overload the pylons shielding the Warden, then grab the core
+and survive the lockdown to the uplink. Data caches, repair docks, upgrades between decks, backup
+operatives and a final score and rank make every run worth another. The route exercises
+**A\* pathfinding, patrol and detection, line of sight, combat, blocked-path handling, dynamically
+opened doors and whole-grid deck swaps**. Articulated glTF actors, low tactical partitions and
+readable console/door states keep every deck legible.
 
-**Controls:** click the floor to move; click the guard to attack-move.
+**Controls:** click the floor to move; click a sentinel to attack-move.
 **Controller:** left stick moves the on-screen cursor; A orders movement or attack-move through
 the same picker as the mouse.
 

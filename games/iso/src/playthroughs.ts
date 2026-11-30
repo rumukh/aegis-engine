@@ -82,7 +82,7 @@ export const SERVER_VAULT_TICKS = 4020;
 // ---------------------------------------------------------------------------
 
 /** The golden state hash, pinned from the built output (determinism proof). */
-export const GOLDEN_HASH = '7d626579157f956a';
+export const GOLDEN_HASH = '671a31ac1f22e068';
 
 /**
  * Golden digest of the **whole per-tick hash timeline**, not just the resting state.
@@ -96,7 +96,7 @@ export const GOLDEN_HASH = '7d626579157f956a';
  * Re-pinned when the vault grew from one level to four decks; re-derived from built output, not
  * carried across the edit.
  */
-export const GOLDEN_TRAJECTORY = '4ff5669886baf709';
+export const GOLDEN_TRAJECTORY = 'a6f322e27fd49e1a';
 
 /**
  * Digest a run's per-tick hash timeline into one comparable value, using core's frozen

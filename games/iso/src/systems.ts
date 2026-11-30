@@ -47,9 +47,10 @@ import {
   SealedDoor,
   Sentry,
   Shielded,
+  Stowed,
 } from './components.js';
 import type { VaultStatusData } from './components.js';
-import { loadDeck, namedEntity, operativeOf, statusOf } from './decks.js';
+import { loadDeck, namedEntity, operativeOf, statusOf, stow } from './decks.js';
 import {
   CORE_SECURED,
   DATA_RECOVERED,
@@ -192,7 +193,7 @@ function releaseLock(world: World, doorName: string): void {
 /** Untriggered triggers of `kind` on the current deck. */
 function pending(world: World, kind: string): number {
   return world
-    .query({ has: [Trigger], none: [Triggered] })
+    .query({ has: [Trigger], none: [Triggered, Stowed] })
     .views()
     .filter((view) => (view.get(Trigger) as TriggerData).kind === kind).length;
 }
@@ -200,7 +201,7 @@ function pending(world: World, kind: string): number {
 /** Whether a trigger of `kind` exists on the deck at all. */
 function exists(world: World, kind: string): boolean {
   return world
-    .query({ has: [Trigger] })
+    .query({ has: [Trigger], none: [Stowed] })
     .views()
     .some((view) => (view.get(Trigger) as TriggerData).kind === kind);
 }
@@ -463,7 +464,7 @@ export const objectiveSystem: System = {
           caches: status!.caches,
           cachesTotal: status!.cachesTotal,
         });
-        world.despawn(trigger);
+        stow(world, [trigger], status.deck, true);
       } else if (kind === 'repair') {
         const hp = op === undefined ? undefined : world.get(op, Health);
         if (hp === undefined || hp.current >= hp.max) continue;
@@ -476,7 +477,7 @@ export const objectiveSystem: System = {
         const remaining = pending(world, 'pylon');
         world.events.emit(PYLON_OVERLOADED, { name, remaining });
         if (remaining === 0) {
-          for (const view of world.query({ has: [Shielded] }).views()) {
+          for (const view of world.query({ has: [Shielded], none: [Stowed] }).views()) {
             world.remove(view.entity, Shielded);
             world.events.emit(WARDEN_EXPOSED, { name: nameOf(world, view.entity) });
           }
@@ -487,7 +488,7 @@ export const objectiveSystem: System = {
         world.events.emit(CORE_SECURED, { tick });
         if (door !== '') releaseLock(world, door);
         let reserves = 0;
-        for (const view of world.query({ has: [Guard, Dormant] }).views()) {
+        for (const view of world.query({ has: [Guard, Dormant], none: [Stowed] }).views()) {
           if (!alive(world, view.entity)) continue;
           alert(world, view.entity, tick);
           reserves++;
@@ -555,18 +556,18 @@ function objectiveFor(world: World, status: VaultStatusData): string {
   if (status.phase === 'rebooting')
     return `Operative down. A backup is rerouting to deck ${status.deck}…`;
   const pylons = pending(world, 'pylon');
-  const shielded = world.query({ has: [Shielded, Guard] }).count() > 0;
+  const shielded = world.query({ has: [Shielded, Guard], none: [Stowed] }).count() > 0;
   if (shielded && pylons > 0)
     return `The Warden is shielded: overload the pylons (${pylons} left).`;
   const warden = world
-    .query({ has: [Guard, Sentry] })
+    .query({ has: [Guard, Sentry], none: [Stowed] })
     .views()
     .find((view) => view.get(Sentry).boss && alive(world, view.entity));
   if (warden !== undefined) return 'Destroy the Warden.';
   if (pending(world, 'core') > 0) return 'Download the vault core.';
   if (status.phase === 'lockdown') return 'LOCKDOWN: fight through to the uplink!';
   const sealed = world
-    .query({ has: [SealedDoor, Blocking] })
+    .query({ has: [SealedDoor, Blocking], none: [Stowed] })
     .views()
     .some((view) => view.get(SealedDoor).locks > 0);
   const consoles = pending(world, 'switch');
