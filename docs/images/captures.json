@@ -19,7 +19,7 @@
       "width": 1280,
       "height": 720,
       "sha256": "afa9883bd1d498de896f9f3b1ed35d9bc8848326365d772ae39efc180fc2d6e3",
-      "subject": "The Server Vault: completed extraction at tick 506.",
+      "subject": "The Server Vault: Deck 1 (Intake) extraction at tick 506, captured from the original one-level route before the vault grew to four decks.",
       "scene": "games/iso/levels/server-vault.scene.json",
       "input": "games/iso/play/server-vault.input",
       "method": "Existing poc/capture.mjs browser-input replay. The full playthrough passed its win/alive acceptance before the capture selected its event-derived photo tick."

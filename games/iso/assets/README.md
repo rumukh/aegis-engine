@@ -44,9 +44,14 @@ Meshes are appearance only. They must never replace the simulation's navigation/
 | `extraction-pad.gltf`             | Exit cell; low rim and four uplink nodes keep the operative visible              |
 | `deck-panel.png`                  | Tileable non-emissive walking surface with seams, fasteners, and service marks   |
 | `vault-icons.svg`                 | Four original 64-pixel UI symbols: operative, lock, console, extraction          |
+| `data-cache.gltf`                 | Cache trigger cells; a hovering green data crystal on a low plinth (`hover`)     |
+| `repair-dock.gltf`                | Repair trigger cells; a low pad whose green cross collapses when spent (`spent`) |
+| `shield-pylon.gltf`               | Pylon trigger cells; a violet emitter that bursts and vanishes (`overload`)      |
+| `vault-core.gltf`                 | Core trigger cell; a gold crystal in a brass frame, drawn out by `download`      |
 
 The props carry event-driven clips: `activate` reveals the console's active screen, `unseal`
-retracts the shutter leaves, and `extract` raises a restrained translucent uplink column.
+retracts the shutter leaves, `extract` raises a restrained translucent uplink column, and the
+descent's props spend themselves: `spent` (dock), `overload` (pylon) and `download` (core).
 Play once and hold their final pose through the shared presentation runtime. They convey
 simulation events; they never decide whether a switch, door, or extraction succeeded.
 
@@ -57,25 +62,29 @@ does not bake presentation into the authoritative scene or change the 960-tick w
 ## Sound
 
 `vault-air.wav` is a quiet equipment loop. The remaining WAVs are short pulse, impact,
-alert, access, unseal, route-denied, and extraction cues. All are mono 22,050 Hz signed 16-bit PCM,
+alert, access, unseal, route-denied, and extraction cues, plus the descent's reward and
+escalation cues: `data-chime` (cache), `repair-hum` (dock), `deck-clear` (lift), `shield-down`
+(a sentinel or the Warden's shield falls), `lockdown` (klaxon) and `vault-cracked`, the final
+fanfare. All are mono 22,050 Hz signed 16-bit PCM,
 with unclipped peaks and tapered envelopes. Playback, user-gesture unlock, mute, event delivery,
 voice limits, and disposal belong to the shared presentation audio system.
 
 ## Playable composition
 
 [`poc/iso.mjs`](../../../poc/iso.mjs) binds these assets through the shared
-`presentation/1` manifest, for both the dev server and the static exporter. The scene,
-plugin, input route, final-state hash, and trajectory are unchanged.
+`presentation/1` manifest, for both the dev server and the static exporter. Presentation never
+changes the scene, plugin, input route, final-state hash or trajectory.
 
 The rendered deck and low partition batches derive from the selected scene's `resources.IsoGrid`
-using the mode's navigation bake. Edit that scene, not a second wall list. `legacy.level: false` explicitly
+(Deck 1) and each lower deck's `walls` in `resources["vault.decks"]`, using the mode's navigation
+bake; each deck's pair is visible only while `VaultStatus.deck` names it. Edit that scene, not a second wall list. `legacy.level: false` explicitly
 replaces the primitive level; the original geometry remains available to diagnostics and
 logical cell picking. Rear server banks, service conduits, and the structural plinth are
 static instances or authored props, not additional collision or navigable rooms.
 
 The tactical HUD shows the next objective and health; expand the objective for the full
-brief. **Focus view** enlarges the operative while fitting the sentinel, key console and
-uplink in the actual viewport. Select it again for the whole-board overview. The console's
+brief, and the live readout shows deck, data, score and backups. **Focus view** enlarges the
+operative while fitting the current deck's consoles, lift or core in the actual viewport. Select it again for the whole-board overview. The console's
 rectangular key sign and the uplink's diamond arrow are meshes of their respective entities:
 aiming at the symbol picks its cell, not the ground projected behind it.
 

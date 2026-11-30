@@ -19,7 +19,19 @@ import { Name, Transform } from '@aegis/core';
 import { parseScene, Health } from '@aegis/content';
 import { runScene } from '@aegis/harness';
 import { GridPosition, NavGrid } from '@aegis/mode-iso';
-import { serverVaultPlugin, SERVER_VAULT_SCRIPT, trajectoryDigest } from '@aegis/game-iso';
+import {
+  GOLDEN_HASH,
+  GOLDEN_TRAJECTORY,
+  serverVaultPlugin,
+  SERVER_VAULT_SCRIPT,
+  SERVER_VAULT_TICKS,
+  trajectoryDigest,
+  VaultStatus,
+} from '@aegis/game-iso';
+import type { EventLine } from '../packages/render-three/src/protocol.js';
+
+/** Instanced draw batches the vault presents once every deck has been seen. */
+const BATCHES = 20;
 import { iso, vaultPresentation } from '../poc/iso.mjs';
 import { pocGames, pocStaticGames } from '../poc/poc-games.mjs';
 import { createIsoAdapter } from '../packages/render-three/src/adapters/iso.js';
@@ -153,8 +165,8 @@ describe('Server Vault real composition', () => {
   });
 
   it('prepares the authored graph and instances only static models, with collision-derived coverage', () => {
-    expect(prepared.files).toHaveLength(24);
-    expect(prepared.totalBytes).toBeLessThan(1_500_000);
+    expect(prepared.files).toHaveLength(34);
+    expect(prepared.totalBytes).toBeLessThan(2_500_000);
     const objects = vaultPresentation.manifest.objects!;
     const deck = objects.find((object) => object.id === 'walkable-deck')!;
     const walls = objects.find((object) => object.id === 'service-partitions')!;
@@ -163,6 +175,28 @@ describe('Server Vault real composition', () => {
     expect(deck.instances!.every((pose) => pose.position?.[1] === -0.04)).toBe(true);
     expect(walls.instances!.every((pose) => pose.position?.[1] === 0)).toBe(true);
     expect(vaultPresentation.manifest.legacy?.level).toBe(false);
+    // Every lower deck gets its own collision-derived floor and partitions, shown only on it.
+    const decks = (
+      scene.resources!['vault.decks'] as { decks: { walls?: string[] }[] }
+    ).decks.slice(1);
+    for (const [i, lower] of decks.entries()) {
+      const n = i + 2;
+      const floor = objects.find((object) => object.id === `walkable-deck-${n}`)!;
+      const partitions = objects.find((object) => object.id === `service-partitions-${n}`)!;
+      const open = lower
+        .walls!.join('')
+        .split('')
+        .filter((cell) => cell !== '#').length;
+      expect(floor.instances).toHaveLength(open);
+      expect(partitions.instances).toHaveLength(12 * 9 - open);
+      for (const batch of [floor, partitions])
+        expect(batch.visibleWhen).toEqual({
+          entity: 'vault-status',
+          component: 'VaultStatus',
+          field: 'deck',
+          equals: n,
+        });
+    }
     for (const object of objects) {
       if (object.instances === undefined || object.visual.kind !== 'model') continue;
       const instance = assets.instantiateModel(object.visual.mesh);
@@ -211,15 +245,15 @@ describe('Server Vault real composition', () => {
     }
   });
 
-  it('preserves all 960 authoritative snapshots while presenting patrol, firefight and held objective states', async () => {
+  it('preserves every authoritative snapshot of the four-deck run while presenting each deck, fight and held objective', async () => {
     const run = await runScene(scene, {
       plugin: serverVaultPlugin,
       input: SERVER_VAULT_SCRIPT,
-      ticks: 960,
+      ticks: SERVER_VAULT_TICKS,
       captureHistory: true,
     });
-    expect(run.hash).toBe('cb0f07007ad8608a');
-    expect(trajectoryDigest(run.tickHashes)).toBe('faab0cbc899d293c');
+    expect(run.hash).toBe(GOLDEN_HASH);
+    expect(trajectoryDigest(run.tickHashes)).toBe(GOLDEN_TRAJECTORY);
     const initial = await runScene(scene, { plugin: serverVaultPlugin, ticks: 0 });
     const mirror = initial.world;
     const adapter = createIsoAdapter({
@@ -227,9 +261,16 @@ describe('Server Vault real composition', () => {
     });
     try {
       adapter.mount(mirror);
-      const events = run.events.history().map((event, sequence) => ({ ...event, sequence }));
+      const byTick = new Map<number, (EventLine & { sequence: number })[]>();
+      run.events.history().forEach((event, sequence) => {
+        const list = byTick.get(event.tick) ?? [];
+        list.push({ ...event, sequence } as EventLine & { sequence: number });
+        byTick.set(event.tick, list);
+      });
       const states = new Set<string>();
-      for (let tick = 0; tick < 960; tick++) {
+      const deckTicks = new Map<number, number>();
+      const checkTicks = new Set([0, 178, 322, 580, 900, 1500, 2100, 2500, 3000, 3600, 3900]);
+      for (let tick = 0; tick < SERVER_VAULT_TICKS; tick++) {
         mirror.restore(run.at(tick).snapshot());
         const hash = mirror.hash();
         adapter.sync(mirror);
@@ -238,9 +279,14 @@ describe('Server Vault real composition', () => {
           tickRate: 60,
           generation: 0,
           paused: false,
-          events: events.filter((event) => event.tick === tick),
+          events: byTick.get(tick) ?? [],
         });
         expect(mirror.hash(), `presentation mutated tick ${tick}`).toBe(hash);
+        const deck = mirror
+          .query({ has: [VaultStatus] })
+          .one()
+          .get(VaultStatus).deck;
+        deckTicks.set(deck, (deckTicks.get(deck) ?? 0) + 1);
         if (tick === 24) {
           const guard = adapter.presentation!.entity('guard')!;
           expect(guard.state).toBe('move');
@@ -248,7 +294,11 @@ describe('Server Vault real composition', () => {
           expect(new Vector3(0, 0, 1).applyQuaternion(guard.root.quaternion).x).toBeCloseTo(1);
         }
         if (tick % 17 === 0) {
-          for (const name of ['operative', 'guard']) {
+          const actors = mirror
+            .query({ has: [Name, GridPosition, Health] })
+            .views()
+            .map((view) => view.get(Name).value);
+          for (const name of actors) {
             const actor = adapter.presentation!.entity(name)!;
             states.add(`${name}:${actor.state}`);
             expect(
@@ -257,7 +307,7 @@ describe('Server Vault real composition', () => {
             ).toBeGreaterThan(-0.001);
           }
         }
-        if ([0, 178, 322, 580].includes(tick)) {
+        if (checkTicks.has(tick)) {
           const nav = mirror.getResource(NavGrid)!;
           const drawn: Object3D[] = [];
           const owners = new Map<Object3D, { x: number; y: number }>();
@@ -306,37 +356,68 @@ describe('Server Vault real composition', () => {
                 }
               if (!visible) inaccessible.push(`${x},${y}`);
             }
-          expect(inaccessible, `unreachable visible cells at ${tick}`).toEqual([]);
+          expect(inaccessible, `unreachable visible cells on deck ${deck} at ${tick}`).toEqual([]);
+          // Only the current deck's collision-derived floor is drawn.
+          for (let n = 1; n <= 4; n++) {
+            const floor = adapter.presentation!.object(
+              n === 1 ? 'walkable-deck' : `walkable-deck-${n}`,
+            )!;
+            expect(floor.root.visible, `deck ${n} floor at ${tick}`).toBe(n === deck);
+          }
         }
       }
-      expect(states).toEqual(
-        new Set(['operative:idle', 'operative:move', 'guard:idle', 'guard:move', 'guard:dead']),
-      );
+      expect([...deckTicks.keys()]).toEqual([1, 2, 3, 4]);
+      for (const expected of [
+        'operative:idle',
+        'operative:move',
+        'guard:move',
+        'guard:dead',
+        'aisle-west:move',
+        'aisle-east:move',
+        'gallery-sentinel:move',
+        'warden:move',
+        'reserve-south:move',
+        ...[
+          'guard',
+          'aisle-west',
+          'aisle-east',
+          'gallery-sentinel',
+          'gallery-turret',
+          'warden',
+          'reserve-north',
+          'reserve-south',
+        ].map((name) => `${name}:dead`),
+      ])
+        expect(states, expected).toContain(expected);
+      expect([...states].filter((state) => state.startsWith('gallery-turret:move'))).toEqual([]);
       const runtime = adapter.presentation!;
       expect(
-        runtime.entity('vault-door')!.object.getObjectByName('leaf-left')!.position.x,
+        runtime.entity('uplink-door')!.object.getObjectByName('leaf-left')!.position.x,
       ).toBeCloseTo(-0.62);
       expect(
-        runtime.entity('security-switch')!.object.getObjectByName('screen-active')!.scale.x,
-      ).toBe(1);
-      expect(
-        runtime.entity('vault-exit')!.object.getObjectByName('uplink-column')!.scale.y,
+        runtime.entity('vault-uplink')!.object.getObjectByName('uplink-column')!.scale.y,
       ).toBeCloseTo(1.3);
+      expect(runtime.entity('vault-core')!.object.getObjectByName('core-crystal')!.scale.x).toBe(0);
+      expect(runtime.entity('pylon-east')!.object.getObjectByName('emitter')!.scale.x).toBe(0);
+      expect(runtime.entity('core-dock')!.object.getObjectByName('repair-cross')!.scale.x).toBe(0);
+      expect(runtime.entity('security-switch')).toBeUndefined();
       expect(
         mirror
           .query({ has: [Name, Health] })
           .views()
           .find((view) => view.get(Name).value === 'operative')!
           .get(Health).current,
-      ).toBe(20);
-      const before = assets.stats();
+      ).toBe(41);
+      // A restart returns to the Intake; remounting it again must not leak a single instance.
       const restart = await runScene(scene, { plugin: serverVaultPlugin, ticks: 0 });
+      adapter.mount(restart.world);
+      const before = assets.stats();
       for (let i = 0; i < 3; i++) adapter.mount(restart.world);
       expect(assets.stats()).toEqual(before);
-      expect(runtime.stats().resources.batches).toBe(11);
+      expect(runtime.stats().resources.batches).toBe(BATCHES);
     } finally {
       adapter.dispose();
       expect(assets.stats().modelInstances).toBe(0);
     }
-  }, 120_000);
+  }, 240_000);
 });

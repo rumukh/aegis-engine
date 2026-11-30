@@ -485,6 +485,121 @@ function plinth() {
   return model.encode();
 }
 
+function dataCache() {
+  const model = new Model('Recoverable data cache');
+  const glow = model.glow('Recovered-data green', '#7dffc8');
+  const base = model.part('cache-base').shape;
+  base.bevel([0, 0.05, 0], [0.34, 0.1, 0.34], 0.025, P.ink);
+  base.bevel([0, 0.13, 0], [0.22, 0.06, 0.22], 0.015, P.steel);
+  const crystal = model.part('cache-crystal', [0, 0.42, 0]);
+  crystal.shape.prism([0, 0, 0], 0.09, 0.3, P.white, glow, 6);
+  crystal.shape.prism([0, 0.19, 0], 0.05, 0.08, P.white, glow, 6);
+  crystal.shape.prism([0, -0.19, 0], 0.05, 0.08, P.white, glow, 6);
+  const times = Array.from({ length: 9 }, (_, i) => (i / 8) * 1.6);
+  model.animation('hover', [
+    {
+      node: crystal.index,
+      path: 'translation',
+      times,
+      values: times.map((t) => [0, 0.42 + sin((t / 1.6) * TAU) * 0.04, 0]),
+    },
+    {
+      node: crystal.index,
+      path: 'rotation',
+      times,
+      values: times.map((t) => quaternion(1, (t / 1.6) * TAU)),
+    },
+  ]);
+  return model.encode();
+}
+
+function repairDock() {
+  const model = new Model('Field repair dock');
+  const glow = model.glow('Repair green', '#8dff9e');
+  const pad = model.part('dock-pad').shape;
+  pad.prism([0, 0.03, 0], 0.42, 0.06, P.ink, 0, 12);
+  pad.prism([0, 0.07, 0], 0.34, 0.02, P.steel, 0, 12, 0.27);
+  for (const [x, z] of [
+    [-0.32, -0.32],
+    [0.32, -0.32],
+    [-0.32, 0.32],
+    [0.32, 0.32],
+  ]) {
+    pad.bevel([x, 0.1, z], [0.08, 0.2, 0.08], 0.015, P.edge);
+  }
+  const cross = model.part('repair-cross', [0, 0.1, 0]);
+  cross.shape.box([0, 0, 0], [0.36, 0.035, 0.11], P.white, glow);
+  cross.shape.box([0, 0, 0], [0.11, 0.035, 0.36], P.white, glow);
+  model.animation('spent', [
+    {
+      node: cross.index,
+      path: 'scale',
+      times: [0, 0.15, 0.6],
+      values: [
+        [1, 1, 1],
+        [1.25, 1.6, 1.25],
+        [0, 0, 0],
+      ],
+    },
+  ]);
+  return model.encode();
+}
+
+function shieldPylon() {
+  const model = new Model('Warden shield pylon');
+  const glow = model.glow('Shield violet', '#c08cff');
+  const base = model.part('pylon-base').shape;
+  base.bevel([0, 0.06, 0], [0.42, 0.12, 0.42], 0.03, P.ink);
+  base.prism([0, 0.4, 0], 0.07, 0.56, P.steel, 0, 8);
+  const emitter = model.part('emitter', [0, 0.74, 0]);
+  emitter.shape.prism([0, 0, 0], 0.2, 0.05, P.white, glow, 12, 0.13);
+  emitter.shape.prism([0, 0.12, 0], 0.07, 0.14, P.white, glow, 8);
+  model.animation('overload', [
+    {
+      node: emitter.index,
+      path: 'scale',
+      times: [0, 0.12, 0.7],
+      values: [
+        [1, 1, 1],
+        [1.6, 1.6, 1.6],
+        [0, 0, 0],
+      ],
+    },
+  ]);
+  return model.encode();
+}
+
+function vaultCore() {
+  const model = new Model('Vault core');
+  const glow = model.glow('Core gold', '#ffd36e', 1.2);
+  const frame = model.part('core-frame').shape;
+  frame.bevel([0, 0.05, 0], [0.5, 0.1, 0.5], 0.03, P.ink);
+  for (const [x, z] of [
+    [-0.2, -0.2],
+    [0.2, -0.2],
+    [-0.2, 0.2],
+    [0.2, 0.2],
+  ]) {
+    frame.bevel([x, 0.4, z], [0.06, 0.6, 0.06], 0.012, P.brass);
+  }
+  frame.bevel([0, 0.72, 0], [0.5, 0.05, 0.5], 0.015, P.ink);
+  const crystal = model.part('core-crystal', [0, 0.42, 0]);
+  crystal.shape.prism([0, 0, 0], 0.11, 0.36, P.white, glow, 8);
+  model.animation('download', [
+    {
+      node: crystal.index,
+      path: 'scale',
+      times: [0, 0.3, 1],
+      values: [
+        [1, 1, 1],
+        [1.3, 1.3, 1.3],
+        [0, 0, 0],
+      ],
+    },
+  ]);
+  return model.encode();
+}
+
 const ICONS = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="64" viewBox="0 0 256 64">
   <g fill="none" stroke="#a6e6e1" stroke-width="2.5" stroke-linejoin="round">
     <path d="M20 13h24l8 10v22l-20 9-20-9V23zM20 26h24v12H20zM26 32h12"/>
@@ -506,6 +621,10 @@ export function buildAssets() {
     ['extraction-pad.gltf', extraction()],
     ['service-partition.gltf', partition()],
     ['vault-plinth.gltf', plinth()],
+    ['data-cache.gltf', dataCache()],
+    ['repair-dock.gltf', repairDock()],
+    ['shield-pylon.gltf', shieldPylon()],
+    ['vault-core.gltf', vaultCore()],
   ]);
   for (const [name, model] of models)
     files.set(name, Buffer.from(`${JSON.stringify(model, null, 2)}\n`));

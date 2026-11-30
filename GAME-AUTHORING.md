@@ -662,31 +662,31 @@ With that beside the scene, the CLI drives the real game — and **says which pl
 many systems that installed**, so you can never be quietly running something else:
 
 ```
-$ npx aegis run games/iso/levels/server-vault.scene.json --ticks 960 --input games/iso/play/server-vault.input
+$ npx aegis run games/iso/levels/server-vault.scene.json --ticks 4020 --input games/iso/play/server-vault.input
 scene    : games/iso/levels/server-vault.scene.json
 mode     : iso
 plugin   : @aegis/game-iso#serverVaultPlugin (aegis.json: …/games/iso/aegis.json)
-systems  : 12
-ticks    : 960
+systems  : 17
+ticks    : 4020
 seed     : poc-iso
-hash     : cb0f07007ad8608a
-entities : 6
+hash     : 7d626579157f956a
+entities : 13
 events:
-  cell.entered ×27
-  move.ordered ×5
-  path.resolved ×5
-  attack.fired ×4
-  damage.taken ×2
-  enemy.damaged ×2
-  trigger.entered ×2
-  attack.ordered ×1
-  door.opened ×1
-  enemy.killed ×1
-  entity.died ×1
-  guard.alerted ×1
+  cell.entered ×168
+  path.resolved ×113
+  attack.fired ×42
+  enemy.damaged ×25
+  move.ordered ×24
+  trigger.entered ×22
+  damage.taken ×17
+  …
+  deck.cleared ×3
+  deck.entered ×3
+  core.secured ×1
+  lockdown.started ×1
   mission.completed ×1
   path.blocked ×1
-  switch.activated ×1
+  …
 ```
 
 The `--plugin` flag overrides it and reports its own provenance (`(--plugin)` instead of the
@@ -778,20 +778,17 @@ hold Right 190..656     # walk off onto the ledge and keep running
 Note the deliberate **gap** in the hold. Not holding a key is an authored beat; that script is
 what proves the moving platform actually carries the player.
 
-**iso** — pointer clicks on grid cells (`games/iso/play/server-vault.input`):
+**iso** — pointer clicks on grid cells (`games/iso/play/server-vault.input`; its opening, the
+original one-level route, which now clears Deck 1 of four):
 
 ```text
 click 1,5 @40     # hold the spawn first: at (1,1) the guard can never see us (Chebyshev >= 4),
                   # so the clockwork patrol really walks. Then descend the winding left column.
-click 7,5 @102    # chase it up the corridor. It has swept (1,5) -> (9,5) — eight legs — before it
-                  # turns and spots us at t178, and it freezes on (9,5) the moment it does.
-click 9,5 @195    # attack-move: we let it fire first (t178, t218) and kill it at t225 with two
-                  # shots -> enemy.killed, damage.taken x2, Health 20.
-click 9,1 @232    # head for the security switch: cross to the col-7 shaft and climb toward (9,1).
-click 4,7 @300    # try the vault while still climbing the col-9 shaft: the door is sealed, so the
-                  # pathfinder honestly reports path.blocked and drops the in-flight order.
-click 9,1 @308    # resume to the security switch; reaching (9,1) at t330 unseals the vault door.
-click 4,7 @340    # the same target now resolves against the mutated grid -> mission.completed t505
+click 7,5 @102    # chase it up the corridor. It has swept (1,5) -> (9,5) before it spots us at t178.
+click 9,5 @195    # attack-move: it fires first (t178, t218), we drop it at t225 -> Health 20.
+click 9,1 @232    # head for the key console up the col-7 shaft.
+click 4,7 @300    # try the lift while the shutter is still sealed -> path.blocked, route.denied.
+click 9,1 @308    # resume to the console; reaching (9,1) at t322 unseals the shutter.
 ```
 
 Read that script as a specification of the _playthrough_, not just the input. Every comment names
@@ -1004,22 +1001,22 @@ $ npx aegis run games/iso/levels/server-vault.scene.json --ticks 60 --ascii
 scene    : games/iso/levels/server-vault.scene.json
 mode     : iso
 plugin   : @aegis/game-iso#serverVaultPlugin (aegis.json: …/games/iso/aegis.json)
-systems  : 12
+systems  : 17
 ticks    : 60
 seed     : poc-iso
-hash     : 77eb885f841099ca
-entities : 6
+hash     : ffa4197945352223
+entities : 9
 events:
   (no events)
 # ascii tick=60 12x9
 ############
-#@..#...#K.#
+#@..#.K.#K.#
 #.#.#.#.#..#
 #.#...#...##
-#.###.#.##.#
+#.###.#.##K#
 #..G.......#
 ####D#######
-#...X......#
+#...K......#
 ############
 # legend
   # = solid wall (impassable)
@@ -1214,7 +1211,7 @@ import { serverVaultPlugin, SERVER_VAULT_SCRIPT } from '@aegis/game-iso';
 
 const result = await runScene('games/iso/levels/server-vault.scene.json', {
   plugin: serverVaultPlugin,
-  ticks: 960,
+  ticks: 4020,
   seed: 'poc-iso',
   input: SERVER_VAULT_SCRIPT, // or your own DSL text
   captureHistory: true, // needed for result.at(tick) and assertInvariant
@@ -1413,7 +1410,7 @@ wrong — only that it is different. Correctness lives in the named assertions.
 
 Two shipped examples are worth reading before you write your own, because both spell out the
 _provenance_ of the number rather than just declaring it golden:
-[`games/iso/src/server-vault.ts`](./games/iso/src/server-vault.ts) (`GOLDEN_HASH`, pinned after
+[`games/iso/src/playthroughs.ts`](./games/iso/src/playthroughs.ts) (`GOLDEN_HASH`, pinned after
 the first green run) and
 [`games/fps/src/sector-breach.gametest.ts`](./games/fps/src/sector-breach.gametest.ts), whose
 comment states explicitly that the value is a literal "not `result.hash`, which is

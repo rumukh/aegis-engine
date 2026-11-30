@@ -6,7 +6,13 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseInputScript, runScene } from '@aegis/harness';
-import { SERVER_VAULT_SCRIPT, SERVER_VAULT_DEATH_SCRIPT, serverVaultPlugin } from '@aegis/game-iso';
+import {
+  GOLDEN_HASH,
+  SERVER_VAULT_DEATH_SCRIPT,
+  SERVER_VAULT_SCRIPT,
+  SERVER_VAULT_TICKS,
+  serverVaultPlugin,
+} from '@aegis/game-iso';
 import { pocGames, pocStaticGames, pocStaticModules } from '../poc/poc-games.mjs';
 import { startDevServer } from '../packages/render-three/src/dev-server.js';
 import type { DevServer } from '../packages/render-three/src/dev-server.js';
@@ -239,16 +245,24 @@ async function reset(page: CdpSession, transport: Transport): Promise<void> {
 
 const appearance = `(() => {
   const runtime = globalThis.aegis.adapter.presentation;
+  const world = globalThis.aegis.world.snapshot();
+  const prop = (name, node, read) => {
+    const part = runtime.entity(name)?.object.getObjectByName(node);
+    return part === undefined ? null : read(part);
+  };
   return {
     tick: globalThis.aegis.tick(),
     hash: globalThis.aegis.world.hash(),
-    leftDoor: runtime.entity('vault-door').object.getObjectByName('leaf-left').position.x,
-    rightDoor: runtime.entity('vault-door').object.getObjectByName('leaf-right').position.x,
-    activeConsole: runtime.entity('security-switch').object.getObjectByName('screen-active').scale.x,
-    uplink: runtime.entity('vault-exit').object.getObjectByName('uplink-column').scale.y,
-    actors:['operative','guard'].map(name=>{
-      const actor=runtime.entity(name);
-      return {name,state:actor.state,position:actor.root.position.toArray(),
+    deck: world.entities.find(e=>e.name==='vault-status').components.VaultStatus.deck,
+    leftDoor: prop('vault-door','leaf-left',(o)=>o.position.x),
+    rightDoor: prop('vault-door','leaf-right',(o)=>o.position.x),
+    activeConsole: prop('security-switch','screen-active',(o)=>o.scale.x),
+    uplink: prop('vault-exit','uplink-column',(o)=>o.scale.y),
+    uplinkDoor: prop('uplink-door','leaf-left',(o)=>o.position.x),
+    finalUplink: prop('vault-uplink','uplink-column',(o)=>o.scale.y),
+    actors: world.entities.filter(e=>e.components.GridPosition&&e.components.Health).map(e=>{
+      const actor=runtime.entity(e.name);
+      return {name:e.name,state:actor.state,position:actor.root.position.toArray(),
         gait:actor.object.getObjectByName('leg-right').rotation.x};
     }),
     outcome: document.getElementById('hud-outcome').textContent,
@@ -258,20 +272,21 @@ const appearance = `(() => {
   };
 })()`;
 
+/** Every presented deck entity: in view, clear of HUD panels and, for props, picked on its own cell. */
 const tacticalRead = `(() => {
   const adapter=globalThis.aegis.adapter;
   adapter.sync(globalThis.aegis.world);
   const canvas=document.getElementById('stage').getBoundingClientRect();
   const panels=[...document.querySelectorAll('.panel')].filter(p=>!p.hidden&&p.getClientRects().length).map(p=>p.getBoundingClientRect());
-  return ['operative','guard','security-switch','vault-door','vault-exit'].map(name=>{
+  return globalThis.aegis.world.snapshot().entities.filter(e=>adapter.presentation.entity(e.name)!==undefined&&(e.components.GridPosition||e.components.Transform)).map(e=>{
+    const name=e.name,logical=e.components,actor=Boolean(logical.Health);
     const visual=adapter.presentation.entity(name);
     const point=visual.root.position.clone();
-    point.y+=name==='operative'||name==='guard'?0.6:name==='security-switch'?0.3:0.05;
+    point.y+=actor?0.6:logical.Trigger?.kind==='switch'?0.3:0.05;
     const ndc=point.project(adapter.camera),x=canvas.x+(ndc.x+1)*canvas.width/2,y=canvas.y+(1-ndc.y)*canvas.height/2;
-    const logical=globalThis.aegis.world.snapshot().entities.find(e=>e.name===name).components;
     const expected=logical.GridPosition?{x:logical.GridPosition.cellX,y:logical.GridPosition.cellY}:{x:logical.Transform.position.x,y:logical.Transform.position.y};
     const pick=adapter.pick(ndc.x,ndc.y);
-    return {name,inView:Math.abs(ndc.x)<=1&&Math.abs(ndc.y)<=1,
+    return {name,actor,live:!actor&&!logical.Triggered,inView:Math.abs(ndc.x)<=1&&Math.abs(ndc.y)<=1,
       covered:panels.some(r=>x>=r.x&&x<=r.right&&y>=r.y&&y<=r.bottom),
       correctPick:pick?.x===expected.x&&pick?.y===expected.y};
   });
@@ -280,10 +295,13 @@ const tacticalRead = `(() => {
 interface AppearanceRead {
   tick: number;
   hash: string;
-  leftDoor: number;
-  rightDoor: number;
-  activeConsole: number;
-  uplink: number;
+  deck: number;
+  leftDoor: number | null;
+  rightDoor: number | null;
+  activeConsole: number | null;
+  uplink: number | null;
+  uplinkDoor: number | null;
+  finalUplink: number | null;
   outcome: string;
   outcomeHidden: boolean;
   progress: string;
@@ -301,6 +319,32 @@ interface AppearanceRead {
   };
 }
 
+/** Named beats of the winning route, several per deck, photographed and checked in place. */
+const WIN_BEATS = new Map<number, string>([
+  [0, 'start'],
+  [25, 'patrol-step'],
+  [65, 'patrol'],
+  [180, 'first-fire'],
+  [220, 'firefight'],
+  [301, 'sealed-route'],
+  [324, 'switch'],
+  [348, 'unsealing'],
+  [382, 'open-vault'],
+  [710, 'intake-lift'],
+  [800, 'cold-aisles'],
+  [1000, 'aisle-ambush'],
+  [1540, 'aisles-console'],
+  [1940, 'turret-gallery'],
+  [2250, 'turret-flank'],
+  [2520, 'gallery-unsealed'],
+  [2840, 'core-vault'],
+  [3150, 'shield-down'],
+  [3300, 'warden-down'],
+  [3620, 'lockdown'],
+  [3790, 'extraction'],
+  [3900, 'extracted'],
+]);
+
 async function replay(
   page: CdpSession,
   transport: Transport,
@@ -317,34 +361,21 @@ async function replay(
     ticks,
     captureHistory: true,
   });
-  const beats = new Map<number, string>(
-    ticks === 960
-      ? [
-          [0, 'start'],
-          [25, 'patrol-step'],
-          [65, 'patrol'],
-          [180, 'first-fire'],
-          [220, 'firefight'],
-          [301, 'sealed-route'],
-          [324, 'switch'],
-          [348, 'unsealing'],
-          [382, 'open-vault'],
-          [506, 'extraction'],
-          [580, 'extracted'],
-        ]
-      : [
-          [0, 'start'],
-          [180, 'under-fire'],
-          [260, 'death'],
-        ],
-  );
+  const win = ticks === SERVER_VAULT_TICKS;
+  const beats = win
+    ? WIN_BEATS
+    : new Map<number, string>([
+        [0, 'start'],
+        [180, 'under-fire'],
+        [260, 'death'],
+      ]);
   const boundaries = [
     ...new Set([
       0,
       ticks,
       ...plan.segments.map((segment) => segment.tick),
       ...beats.keys(),
-      ...(ticks === 960 ? [19, 21] : []),
+      ...(win ? [19, 21] : []),
     ]),
   ].sort((a, b) => a - b);
   const states: AppearanceRead[] = [];
@@ -364,18 +395,26 @@ async function replay(
       }
       await photo(page, `${transport}-${label}-${beat}`);
       const tactical = await evaluate<
-        { name: string; inView: boolean; covered: boolean; correctPick: boolean }[]
+        {
+          name: string;
+          actor: boolean;
+          live: boolean;
+          inView: boolean;
+          covered: boolean;
+          correctPick: boolean;
+        }[]
       >(page, tacticalRead);
       reports[`${transport}-${label}-${beat}-targets`] = tactical;
       expect(
         tactical.filter((target) => !target.inView || target.covered),
         `critical targets at ${beat}`,
       ).toEqual([]);
-      // A collapsed corpse is no longer a target at standing-body height.
+      // Live objectives must stay clickable on their own cells. Actors are excluded (a collapsed
+      // corpse is no longer a target at standing-body height), and so are spent triggers, which a
+      // corpse may come to rest on once they no longer matter.
       expect(
-        tactical.filter(
-          (target) => target.name !== 'guard' && target.name !== 'operative' && !target.correctPick,
-        ),
+        tactical.filter((target) => target.live && !target.correctPick),
+        `props pick their own cells at ${beat}`,
       ).toEqual([]);
     }
     const segment = plan.segments.find((segment) => segment.tick === tick);
@@ -384,9 +423,8 @@ async function replay(
       const pointer = await evaluate<{ x: number; y: number } | null>(
         page,
         `(() => {
-          const guard=globalThis.aegis.world.snapshot().entities.find(e=>e.name==='guard').components;
-          const onGuard=guard.Health.current>0&&guard.GridPosition.cellX===${segment.click.x}&&guard.GridPosition.cellY===${segment.click.y};
-          return globalThis.aegis.project(${segment.click.x},onGuard?0.65:0,${segment.click.y});
+          const onSentinel=globalThis.aegis.world.snapshot().entities.some(e=>e.name!=='operative'&&e.components.Health?.current>0&&e.components.GridPosition?.cellX===${segment.click.x}&&e.components.GridPosition?.cellY===${segment.click.y});
+          return globalThis.aegis.project(${segment.click.x},onSentinel?0.65:0,${segment.click.y});
         })()`,
       );
       expect(pointer, `script cell must be visible at tick ${tick}`).not.toBeNull();
@@ -475,8 +513,9 @@ describe('Server Vault actual showcase', () => {
         );
         await navigateAndWait(page, () => click(page, button.x, button.y));
         await until(page, "globalThis.aegis?.presentation().status==='ready'", Boolean);
+        // Deck 1 at tick 0: operative, guard, console, shutter, lift, two data caches and the plinth.
         expect(await evaluate(page, 'globalThis.aegis.presentation().assets.modelInstances')).toBe(
-          6,
+          8,
         );
         reports[`${transport}-asset-recovery`] = {
           loadingVisible: true,
@@ -661,31 +700,59 @@ describe('Server Vault actual showcase', () => {
       }
     }, 180_000);
 
-    it(`${transport}: original winning route renders and stays deterministic through every named beat`, async () => {
+    it(`${transport}: the four-deck winning route renders and stays deterministic through every named beat`, async () => {
       const page = await open(transport);
       try {
         await reset(page, transport);
-        const events = await replay(page, transport, SERVER_VAULT_SCRIPT, 960, 'win');
+        const events = await replay(
+          page,
+          transport,
+          SERVER_VAULT_SCRIPT,
+          SERVER_VAULT_TICKS,
+          'win',
+        );
         const ticks = (type: string) =>
           events.filter((event) => event.type === type).map((event) => event.tick);
-        expect(ticks('guard.alerted')).toEqual([178]);
-        expect(ticks('attack.fired')).toEqual([178, 195, 218, 225]);
+        const reference = await runScene(game.scene, {
+          plugin: serverVaultPlugin,
+          input: SERVER_VAULT_SCRIPT,
+          ticks: SERVER_VAULT_TICKS,
+          captureHistory: true,
+        });
+        const expected = (type: string) =>
+          reference.events
+            .history()
+            .filter((event) => event.type === type)
+            .map((event) => event.tick);
+        // The browser played the very beats the headless reference did, deck by deck.
+        for (const type of [
+          'guard.alerted',
+          'attack.fired',
+          'switch.activated',
+          'door.opened',
+          'data.recovered',
+          'sentinel.down',
+          'deck.entered',
+          'warden.exposed',
+          'core.secured',
+        ])
+          expect(ticks(type), type).toEqual(expected(type));
+        // The original Intake beats are unchanged.
+        expect(ticks('attack.fired').slice(0, 4)).toEqual([178, 195, 218, 225]);
         expect(ticks('path.blocked')).toEqual([300]);
-        expect(ticks('switch.activated')).toEqual([322]);
-        expect(ticks('door.opened')).toEqual([322]);
-        expect(ticks('mission.completed')).toEqual([505]);
+        expect(ticks('door.opened')[0]).toBe(322);
+        expect(ticks('deck1.cleared')).toEqual(expected('deck1.cleared'));
+        expect(ticks('mission.completed')).toEqual([3785]);
         expect(ticks('player.died')).toEqual([]);
         const state = await evaluate<AppearanceRead>(page, appearance);
         reports[`${transport}-win-final`] = { ...state, events };
-        expect(state.hash).toBe('cb0f07007ad8608a');
-        expect(state.leftDoor).toBeCloseTo(-0.62);
-        expect(state.rightDoor).toBeCloseTo(0.62);
-        expect(state.activeConsole).toBe(1);
-        expect(state.uplink).toBeCloseTo(1.3);
-        expect(state.progress).toBe('4 / 4 complete');
+        expect(state.hash).toBe(GOLDEN_HASH);
+        expect(state.deck).toBe(4);
+        expect(state.uplinkDoor).toBeCloseTo(-0.62);
+        expect(state.finalUplink).toBeCloseTo(1.3);
+        expect(state.progress).toBe('7 / 7 complete');
         expect(state.outcomeHidden).toBe(false);
-        expect(state.presentation.assets.modelInstances).toBe(6);
-        expect(state.presentation.render.resources.batches).toBe(11);
+        expect(state.presentation.render.resources.batches).toBe(20);
         if (transport === 'static') {
           const urls = await evaluate<string[]>(
             page,
@@ -703,13 +770,12 @@ describe('Server Vault actual showcase', () => {
             `performance.timeOrigin!==${origin} && globalThis.aegis?.presentation().status==='ready'`,
             Boolean,
           );
-          await draw(page, 960);
+          await draw(page, SERVER_VAULT_TICKS);
           const afterReload = await evaluate<AppearanceRead>(page, appearance);
           expect(afterReload.hash).toBe(beforeReload.hash);
-          expect(afterReload.leftDoor).toBe(beforeReload.leftDoor);
-          expect(afterReload.activeConsole).toBe(1);
-          expect(afterReload.uplink).toBeCloseTo(1.3);
-          expect(afterReload.progress).toBe('4 / 4 complete');
+          expect(afterReload.uplinkDoor).toBe(beforeReload.uplinkDoor);
+          expect(afterReload.finalUplink).toBeCloseTo(1.3);
+          expect(afterReload.progress).toBe('7 / 7 complete');
           expect(afterReload.presentation.audio.dropped).toBe(0);
           expect(afterReload.presentation.render.effects.active).toBe(0);
           await photo(page, 'dev-reloaded-extraction');
@@ -717,11 +783,11 @@ describe('Server Vault actual showcase', () => {
         }
         await reset(page, transport);
         const restarted = await evaluate<AppearanceRead>(page, appearance);
+        expect(restarted.deck).toBe(1);
         expect(restarted.leftDoor).toBeCloseTo(-0.197);
         expect(restarted.activeConsole).toBe(0);
         expect(restarted.uplink).toBe(0);
-        expect(restarted.progress).toBe('0 / 4 complete');
-        expect(restarted.presentation.assets).toEqual(state.presentation.assets);
+        expect(restarted.progress).toBe('0 / 7 complete');
         expect(restarted.presentation.render.effects.active).toBe(0);
         if (transport === 'dev') {
           await page.send('Emulation.setDeviceMetricsOverride', {
@@ -764,7 +830,7 @@ describe('Server Vault actual showcase', () => {
         await photo(page, `${transport}-last`);
         page.close();
       }
-    }, 240_000);
+    }, 600_000);
 
     it(`${transport}: the original lose route kills the operative without unlocking the vault`, async () => {
       const page = await open(transport);

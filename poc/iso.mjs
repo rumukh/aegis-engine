@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { serverVaultPlugin } from '@aegis/game-iso';
+import { serverVaultPlugin, SERVER_VAULT_TICKS } from '@aegis/game-iso';
 import { buildNavGrid } from '@aegis/mode-iso';
 
 const provenance = {
@@ -13,18 +13,187 @@ const rearRacks = [
   ...[2, 3, 5, 6].map((z) => ({ position: [0, 0.425, z], rotation: [0, 90, 0] })),
 ];
 const characterMotion = { idle: 'idle', move: 'walk', dead: 'death' };
+/** The persistent run status every deck-bound object and HUD readout reads. */
+const status = (field) => ({ entity: 'vault-status', component: 'VaultStatus', field });
+const onDeck = (deck) => ({ ...status('deck'), equals: deck });
 
-/** @returns {import('@aegis/render-three/presentation/schema').PresentationSource} */
-export function vaultPresentationFor(scene) {
+/** What each named deck entity looks like, keyed by its role in the simulation. */
+function visualFor(entity) {
+  const tags = entity.tags ?? [];
+  const trigger = entity.components?.Trigger?.kind;
+  if (tags.includes('Guard')) {
+    const scale = tags.includes('Shielded') ? 1.32 : 1;
+    return {
+      visual: { kind: 'model', mesh: 'sentinel', animations: characterMotion },
+      ...(scale === 1 ? {} : { pose: { scale: [scale, scale, scale] } }),
+    };
+  }
+  if (tags.includes('Blocking')) return { visual: { kind: 'model', mesh: 'vault-door' } };
+  const mesh = {
+    switch: 'access-console',
+    lift: 'extraction-pad',
+    exit: 'extraction-pad',
+    cache: 'data-cache',
+    repair: 'repair-dock',
+    pylon: 'shield-pylon',
+    core: 'vault-core',
+  }[trigger];
+  if (mesh === undefined) return undefined;
+  return { visual: { kind: 'model', mesh, ...(trigger === 'cache' ? { clip: 'hover' } : {}) } };
+}
+
+/** One-shot clips for each prop's `prop.<name>` beat, by trigger kind or door. */
+function propEffects(entity) {
+  const event = `prop.${entity.id}`;
+  const target = { entity: entity.id };
+  const trigger = entity.components?.Trigger?.kind;
+  if ((entity.tags ?? []).includes('Blocking'))
+    return [{ event, kind: 'clip', target, clip: 'unseal', durationTicks: 50, holdLast: true }];
+  if (trigger === 'switch')
+    return [
+      { event, kind: 'clip', target, clip: 'activate', durationTicks: 24, holdLast: true },
+      {
+        event,
+        kind: 'pulse',
+        target: { ...target, node: 'key-marker' },
+        amount: 0.18,
+        color: '#b5fff0',
+        durationTicks: 28,
+      },
+    ];
+  if (trigger === 'lift' || trigger === 'exit')
+    return [
+      { event, kind: 'clip', target, clip: 'extract', durationTicks: 66, holdLast: true },
+      {
+        event,
+        kind: 'pulse',
+        target: { ...target, node: 'uplink-marker' },
+        amount: 0.3,
+        color: '#c9fff1',
+        durationTicks: 50,
+      },
+    ];
+  if (trigger === 'repair')
+    return [{ event, kind: 'clip', target, clip: 'spent', durationTicks: 36, holdLast: true }];
+  if (trigger === 'pylon')
+    return [{ event, kind: 'clip', target, clip: 'overload', durationTicks: 42, holdLast: true }];
+  if (trigger === 'core')
+    return [{ event, kind: 'clip', target, clip: 'download', durationTicks: 60, holdLast: true }];
+  return [];
+}
+
+/** Per-sentinel beats: alert flare, muzzle flash, hit flash and a held fall. */
+function sentinelEffects(name) {
+  const beat = (suffix) => `sentinel.${name}.${suffix}`;
+  return [
+    {
+      event: beat('fired'),
+      kind: 'clip',
+      target: { entity: name },
+      clip: 'attack',
+      durationTicks: 17,
+    },
+    {
+      event: beat('fired'),
+      kind: 'burst',
+      target: { entity: name, node: 'weapon' },
+      count: 4,
+      amount: 0.09,
+      color: '#ffd692',
+      durationTicks: 9,
+    },
+    {
+      event: beat('struck'),
+      kind: 'pulse',
+      target: { entity: name, node: 'torso' },
+      amount: 0,
+      color: '#fff1c9',
+      durationTicks: 12,
+    },
+    {
+      event: beat('alerted'),
+      kind: 'pulse',
+      target: { entity: name, node: 'head' },
+      amount: 0.07,
+      color: '#ffcc83',
+      durationTicks: 26,
+    },
+    {
+      event: beat('down'),
+      kind: 'clip',
+      target: { entity: name },
+      clip: 'death',
+      durationTicks: 36,
+      holdLast: true,
+    },
+  ];
+}
+
+const caption = (event, text, extra = {}) => ({
+  event,
+  caption: { text, durationTicks: extra.durationTicks ?? 180 },
+  ...(extra.when === undefined ? {} : { when: extra.when }),
+  ...(extra.cooldownTicks === undefined ? {} : { cooldownTicks: extra.cooldownTicks }),
+});
+
+/** Every deck's layout and named entities: deck 1 is the scene itself, the rest are authored data. */
+export function vaultDecksOf(scene) {
   const grid = scene.resources?.IsoGrid;
   if (!grid || !Array.isArray(grid.walls))
     throw new Error('Server Vault requires resources.IsoGrid.walls.');
-  const nav = buildNavGrid(grid);
-  const cells = nav.blocked.map((blocked, i) => ({
-    blocked,
-    x: i % nav.width,
-    z: Math.floor(i / nav.width),
+  const authored = scene.resources?.['vault.decks']?.decks ?? [{ title: scene.name }];
+  return authored.map((deck, index) => ({
+    title: deck.title,
+    upgrade: deck.upgrade?.label,
+    walls: index === 0 ? grid.walls : deck.walls,
+    entities:
+      index === 0
+        ? scene.entities.filter((entity) => (entity.tags ?? []).includes('DeckMember'))
+        : (deck.entities ?? []),
   }));
+}
+
+/** @returns {import('@aegis/render-three/presentation/schema').PresentationSource} */
+export function vaultPresentationFor(scene) {
+  const grid = scene.resources.IsoGrid;
+  const decks = vaultDecksOf(scene);
+  const deckEntities = decks.flatMap((deck) => deck.entities);
+  const sentinels = deckEntities.filter((entity) => (entity.tags ?? []).includes('Guard'));
+  const layouts = decks.map((deck, index) => {
+    const nav = buildNavGrid({ ...grid, walls: deck.walls });
+    const cells = nav.blocked.map((blocked, i) => ({
+      blocked,
+      x: i % nav.width,
+      z: Math.floor(i / nav.width),
+    }));
+    const n = index + 1;
+    const visibleWhen = decks.length > 1 ? { visibleWhen: onDeck(n) } : {};
+    // Both batches derive from the collision source, never from a decorative floorplan.
+    return [
+      {
+        id: n === 1 ? 'walkable-deck' : `walkable-deck-${n}`,
+        visual: { kind: 'primitive', shape: 'box', material: 'deck' },
+        instances: cells
+          .filter(({ blocked }) => !blocked)
+          .map(({ x, z }) => ({ position: [x, -0.04, z], scale: [0.94, 0.08, 0.94] })),
+        ...visibleWhen,
+      },
+      {
+        id: n === 1 ? 'service-partitions' : `service-partitions-${n}`,
+        visual: { kind: 'model', mesh: 'service-partition' },
+        instances: cells
+          .filter(({ blocked }) => blocked)
+          .map(({ x, z }) => ({ position: [x, 0, z] })),
+        ...visibleWhen,
+      },
+    ];
+  });
+  const intakeOnly = decks.length > 1 ? { visibleWhen: onDeck(1) } : {};
+  const landmarks = deckEntities
+    .filter((entity) =>
+      ['switch', 'lift', 'exit', 'core'].includes(entity.components?.Trigger?.kind),
+    )
+    .map((entity) => entity.id);
   return {
     assetRoot: fileURLToPath(new URL('../games/iso/assets/', import.meta.url)),
     manifest: {
@@ -32,7 +201,7 @@ export function vaultPresentationFor(scene) {
       camera: {
         framing: 'level',
         padding: 1.1,
-        focus: { height: 7.2, landmarks: ['guard', 'security-switch', 'vault-exit'] },
+        focus: { height: 7.2, landmarks: ['guard', ...landmarks] },
       },
       assets: [
         ...[
@@ -44,6 +213,10 @@ export function vaultPresentationFor(scene) {
           'vault-door',
           'extraction-pad',
           'vault-plinth',
+          'data-cache',
+          'repair-dock',
+          'shield-pylon',
+          'vault-core',
         ].map((id) => ({ id, kind: 'gltf', src: `${id}.gltf`, provenance })),
         { id: 'deck-panel', kind: 'texture', src: 'deck-panel.png', provenance },
         { id: 'vault-mark', kind: 'texture', src: 'vault-mark.png', provenance },
@@ -68,6 +241,12 @@ export function vaultPresentationFor(scene) {
           'vault-unseal',
           'route-denied',
           'extraction',
+          'data-chime',
+          'repair-hum',
+          'deck-clear',
+          'lockdown',
+          'shield-down',
+          'vault-cracked',
         ].map((id) => ({ id, kind: 'audio', src: `${id}.wav`, provenance })),
       ],
       materials: [
@@ -103,47 +282,16 @@ export function vaultPresentationFor(scene) {
           visual: { kind: 'model', mesh: 'operative', animations: characterMotion },
           fit: 'authored',
         },
-        {
-          target: { name: 'guard' },
-          visual: { kind: 'model', mesh: 'sentinel', animations: characterMotion },
-          fit: 'authored',
-        },
-        {
-          target: { name: 'security-switch' },
-          visual: { kind: 'model', mesh: 'access-console' },
-          fit: 'authored',
-        },
-        {
-          target: { name: 'vault-door' },
-          visual: { kind: 'model', mesh: 'vault-door' },
-          fit: 'authored',
-        },
-        {
-          target: { name: 'vault-exit' },
-          visual: { kind: 'model', mesh: 'extraction-pad' },
-          fit: 'authored',
-        },
+        ...deckEntities.flatMap((entity) => {
+          const look = visualFor(entity);
+          return look === undefined
+            ? []
+            : [{ target: { name: entity.id }, ...look, fit: 'authored' }];
+        }),
       ],
-      // Both batches derive from the collision source, never from a decorative floorplan.
       legacy: { level: false },
       objects: [
-        {
-          id: 'walkable-deck',
-          visual: { kind: 'primitive', shape: 'box', material: 'deck' },
-          instances: cells
-            .filter(({ blocked }) => !blocked)
-            .map(({ x, z }) => ({
-              position: [x, -0.04, z],
-              scale: [0.94, 0.08, 0.94],
-            })),
-        },
-        {
-          id: 'service-partitions',
-          visual: { kind: 'model', mesh: 'service-partition' },
-          instances: cells
-            .filter(({ blocked }) => blocked)
-            .map(({ x, z }) => ({ position: [x, 0, z] })),
-        },
+        ...layouts.flat(),
         {
           id: 'structural-plinth',
           visual: { kind: 'model', mesh: 'vault-plinth' },
@@ -186,6 +334,7 @@ export function vaultPresentationFor(scene) {
             { position: [5.5, 0.006, 5.42], scale: [9.82, 0.01, 0.018] },
             { position: [1.42, 0.006, 3], scale: [0.018, 0.01, 3.8] },
           ],
+          ...intakeOnly,
         },
         {
           id: 'vault-approach-stripes',
@@ -195,6 +344,7 @@ export function vaultPresentationFor(scene) {
             rotation: [0, 35, 0],
             scale: [0.06, 0.01, 0.15],
           })),
+          ...intakeOnly,
         },
         {
           id: 'vault-identity',
@@ -211,13 +361,6 @@ export function vaultPresentationFor(scene) {
           durationTicks: 17,
         },
         {
-          event: 'damage.taken',
-          kind: 'clip',
-          target: { entity: 'guard' },
-          clip: 'attack',
-          durationTicks: 17,
-        },
-        {
           event: 'enemy.damaged',
           kind: 'burst',
           target: { entity: 'operative', node: 'weapon' },
@@ -228,23 +371,6 @@ export function vaultPresentationFor(scene) {
         },
         {
           event: 'damage.taken',
-          kind: 'burst',
-          target: { entity: 'guard', node: 'weapon' },
-          count: 4,
-          amount: 0.09,
-          color: '#ffd692',
-          durationTicks: 9,
-        },
-        {
-          event: 'enemy.damaged',
-          kind: 'pulse',
-          target: { entity: 'guard', node: 'torso' },
-          amount: 0,
-          color: '#fff1c9',
-          durationTicks: 12,
-        },
-        {
-          event: 'damage.taken',
           kind: 'pulse',
           target: { entity: 'operative', node: 'torso' },
           amount: 0,
@@ -252,20 +378,37 @@ export function vaultPresentationFor(scene) {
           durationTicks: 16,
         },
         {
-          event: 'guard.alerted',
+          event: 'route.denied',
           kind: 'pulse',
-          target: { entity: 'guard', node: 'head' },
-          amount: 0.07,
-          color: '#ffcc83',
-          durationTicks: 26,
+          target: { entity: 'operative', node: 'head' },
+          amount: 0,
+          color: '#ffb763',
+          durationTicks: 18,
         },
         {
-          event: 'enemy.killed',
-          kind: 'clip',
-          target: { entity: 'guard' },
-          clip: 'death',
-          durationTicks: 36,
-          holdLast: true,
+          event: 'data.recovered',
+          kind: 'burst',
+          target: { entity: 'operative', node: 'head' },
+          count: 10,
+          amount: 0.12,
+          color: '#7dffc8',
+          durationTicks: 24,
+        },
+        {
+          event: 'operative.repaired',
+          kind: 'pulse',
+          target: { entity: 'operative', node: 'torso' },
+          amount: 0.12,
+          color: '#8dff9e',
+          durationTicks: 30,
+        },
+        {
+          event: 'upgrade.installed',
+          kind: 'pulse',
+          target: { entity: 'operative', node: 'torso' },
+          amount: 0.16,
+          color: '#78e7dc',
+          durationTicks: 40,
         },
         {
           event: 'player.died',
@@ -276,53 +419,51 @@ export function vaultPresentationFor(scene) {
           holdLast: true,
         },
         {
-          event: 'switch.activated',
+          event: 'operative.downed',
           kind: 'clip',
-          target: { entity: 'security-switch' },
-          clip: 'activate',
-          durationTicks: 24,
+          target: { entity: 'operative' },
+          clip: 'death',
+          durationTicks: 36,
           holdLast: true,
         },
+        // A backup operative stands up: a one-tick idle cue releases the held fall.
         {
-          event: 'switch.activated',
-          kind: 'pulse',
-          target: { entity: 'security-switch', node: 'key-marker' },
-          amount: 0.18,
-          color: '#b5fff0',
-          durationTicks: 28,
-        },
-        {
-          event: 'door.opened',
+          event: 'operative.rebooted',
           kind: 'clip',
-          target: { entity: 'vault-door' },
-          clip: 'unseal',
-          durationTicks: 50,
-          holdLast: true,
+          target: { entity: 'operative' },
+          clip: 'idle',
+          durationTicks: 1,
         },
         {
-          event: 'path.blocked',
+          event: 'operative.rebooted',
           kind: 'pulse',
-          target: { entity: 'operative', node: 'head' },
-          amount: 0,
-          color: '#ffb763',
-          durationTicks: 18,
+          target: { entity: 'operative', node: 'torso' },
+          amount: 0.2,
+          color: '#78e7dc',
+          durationTicks: 40,
         },
-        {
-          event: 'mission.completed',
-          kind: 'clip',
-          target: { entity: 'vault-exit' },
-          clip: 'extract',
-          durationTicks: 66,
-          holdLast: true,
-        },
-        {
-          event: 'mission.completed',
-          kind: 'pulse',
-          target: { entity: 'vault-exit', node: 'uplink-marker' },
-          amount: 0.3,
-          color: '#c9fff1',
-          durationTicks: 50,
-        },
+        ...sentinels.flatMap((entity) => sentinelEffects(entity.id)),
+        ...(sentinels.some((entity) => entity.id === 'warden')
+          ? [
+              {
+                event: 'warden.exposed',
+                kind: 'pulse',
+                target: { entity: 'warden', node: 'torso' },
+                amount: 0.25,
+                color: '#c08cff',
+                durationTicks: 45,
+              },
+              {
+                event: 'shield.deflected',
+                kind: 'pulse',
+                target: { entity: 'warden', node: 'torso' },
+                amount: 0.1,
+                color: '#c08cff',
+                durationTicks: 14,
+              },
+            ]
+          : []),
+        ...deckEntities.flatMap(propEffects),
       ],
       environment: {
         background: '#0a1421',
@@ -345,8 +486,77 @@ export function vaultPresentationFor(scene) {
           { event: 'guard.alerted', asset: 'guard-alert', volume: 0.45 },
           { event: 'switch.activated', asset: 'access-granted', volume: 0.58 },
           { event: 'door.opened', asset: 'vault-unseal', volume: 0.48 },
-          { event: 'path.blocked', asset: 'route-denied', volume: 0.35, cooldownTicks: 18 },
-          { event: 'mission.completed', asset: 'extraction', volume: 0.65 },
+          { event: 'route.denied', asset: 'route-denied', volume: 0.35, cooldownTicks: 18 },
+          { event: 'data.recovered', asset: 'data-chime', volume: 0.55 },
+          { event: 'operative.repaired', asset: 'repair-hum', volume: 0.5 },
+          { event: 'sentinel.down', asset: 'shield-down', volume: 0.34 },
+          { event: 'deck.cleared', asset: 'deck-clear', volume: 0.6 },
+          { event: 'pylon.overloaded', asset: 'access-granted', volume: 0.5 },
+          { event: 'warden.exposed', asset: 'shield-down', volume: 0.62 },
+          { event: 'core.secured', asset: 'extraction', volume: 0.6 },
+          { event: 'lockdown.started', asset: 'lockdown', volume: 0.5 },
+          { event: 'operative.downed', asset: 'guard-alert', volume: 0.5 },
+          { event: 'operative.rebooted', asset: 'vault-unseal', volume: 0.45 },
+          { event: 'mission.completed', asset: 'vault-cracked', volume: 0.7 },
+          caption('route.denied', 'No route: that way is still sealed.', {
+            durationTicks: 90,
+            cooldownTicks: 90,
+          }),
+          caption('data.recovered', 'Data cache recovered  +500', { durationTicks: 120 }),
+          caption('operative.repaired', 'Integrity restored', { durationTicks: 120 }),
+          ...[
+            [300, 'Sentinel neutralized  +300'],
+            [600, 'Turret destroyed  +600'],
+          ].map(([bounty, text]) =>
+            caption('sentinel.down', text, {
+              durationTicks: 120,
+              when: { field: 'bounty', equals: bounty },
+            }),
+          ),
+          caption('door.keyed', 'Key accepted: one more console unlocks the lift.'),
+          caption('pylon.overloaded', 'Pylon overloaded: one more to drop the shield.', {
+            when: { field: 'remaining', equals: 1 },
+          }),
+          caption('warden.exposed', 'SHIELD DOWN: the Warden is vulnerable!'),
+          caption('shield.deflected', 'Shielded! Overload the pylons first.', {
+            durationTicks: 120,
+            cooldownTicks: 150,
+          }),
+          caption('warden.destroyed', 'WARDEN DESTROYED  +1500: the core cage is open.'),
+          caption('core.secured', 'CORE SECURED  +2000'),
+          caption('lockdown.started', 'LOCKDOWN! Reserves are hunting you: reach the uplink!', {
+            durationTicks: 240,
+          }),
+          ...decks
+            .slice(0, -1)
+            .map((deck, index) =>
+              caption(
+                `deck${index + 1}.cleared`,
+                `${deck.title.toUpperCase()} CLEARED  +1000: descending…`,
+                { durationTicks: 150 },
+              ),
+            ),
+          ...decks
+            .slice(1)
+            .map((deck, index) =>
+              caption(
+                `deck${index + 2}.entered`,
+                `DECK ${index + 2} · ${deck.title.toUpperCase()}${deck.upgrade ? ` · Upgrade: ${deck.upgrade}` : ''}`,
+                { durationTicks: 240 },
+              ),
+            ),
+          caption('operative.downed', 'Operative down: rerouting a backup…', {
+            durationTicks: 120,
+          }),
+          caption('operative.rebooted', 'Backup online: the deck restarts.', {
+            durationTicks: 150,
+          }),
+          ...['S', 'A', 'B', 'C'].map((rank) =>
+            caption('mission.completed', `VAULT CRACKED · RANK ${rank}`, {
+              durationTicks: 36000,
+              when: { field: 'rank', equals: rank },
+            }),
+          ),
         ],
       },
       ui: {
@@ -359,12 +569,27 @@ export function vaultPresentationFor(scene) {
         playerName: 'operative',
         winEvent: 'mission.completed',
         loseEvents: ['player.died'],
-        steps: [
-          { id: 'guard', label: 'Neutralize security', event: 'enemy.killed' },
-          { id: 'switch', label: 'Authorize at the key console', event: 'switch.activated' },
-          { id: 'door', label: 'Unseal the vault', event: 'door.opened' },
-          { id: 'extract', label: 'Reach the uplink arrow', event: 'mission.completed' },
-        ],
+        bindings: { objective: status('objective'), status: status('status') },
+        steps:
+          decks.length > 1
+            ? [
+                { id: 'intake', label: 'Deck 1 · Breach the Intake', event: 'deck1.cleared' },
+                { id: 'aisles', label: 'Deck 2 · Slip the Cold Aisles', event: 'deck2.cleared' },
+                {
+                  id: 'gallery',
+                  label: 'Deck 3 · Silence the Turret Gallery',
+                  event: 'deck3.cleared',
+                },
+                { id: 'shield', label: 'Drop the Warden’s shield', event: 'warden.exposed' },
+                { id: 'warden', label: 'Destroy the Warden', event: 'warden.destroyed' },
+                { id: 'core', label: 'Download the vault core', event: 'core.secured' },
+                { id: 'extract', label: 'Escape the lockdown', event: 'mission.completed' },
+              ]
+            : [
+                { id: 'switch', label: 'Authorize at the key console', event: 'switch.activated' },
+                { id: 'door', label: 'Unseal the vault', event: 'door.opened' },
+                { id: 'extract', label: 'Reach the uplink', event: 'mission.completed' },
+              ],
       },
       quality: 'standard',
     },
@@ -380,16 +605,17 @@ export const vaultPresentation = vaultPresentationFor(
 export const iso = {
   id: 'iso',
   title: 'The Server Vault',
-  blurb: 'Infiltrate a live server vault, outmaneuver its sentinel and extract the secured data.',
+  blurb:
+    'Descend four decks of a live server vault: outwit its sentinels, break the shielded Warden and extract the core.',
   objective:
-    'Click a cell to move or the sentinel to engage. Find the key console, then the uplink arrow. Focus view keeps both landmarks in sight.',
+    'Click a cell to move or a sentinel to engage. On each deck key the consoles, grab the data caches and ride the lift down. Focus view zooms in on your operative.',
   plugin: serverVaultPlugin,
   pluginModule: '@aegis/game-iso',
   pluginExport: 'serverVaultPlugin',
   packageDir: 'games/iso',
   scene: 'games/iso/levels/server-vault.scene.json',
   script: 'games/iso/play/server-vault.input',
-  scriptTicks: 960,
+  scriptTicks: SERVER_VAULT_TICKS,
   acceptance: { winEvent: 'mission.completed', playerName: 'operative' },
   presentation: vaultPresentation,
   presentationFor: vaultPresentationFor,

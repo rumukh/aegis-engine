@@ -152,20 +152,39 @@ const GAMES = [
     stock: STOCK[1],
     level: 'server-vault',
     spec: '@aegis/game-iso#serverVaultPlugin',
-    components: ['Guard', 'Hostile', 'Operative', 'Patrol'],
+    components: [
+      'DeckMember',
+      'Dormant',
+      'Guard',
+      'Hostile',
+      'Operative',
+      'Patrol',
+      'PatrolRoute',
+      'SealedDoor',
+      'Sentry',
+      'Shielded',
+      'Stowed',
+      'VaultStatus',
+    ],
+    resources: ['IsoGrid', 'NavGrid', 'vault.decks'],
     systems: [
       'iso.intake',
       'iso.cooldown',
+      'game.deck',
       'game.patrol',
       'game.detect',
+      'game.engage',
       'iso.pathfind',
       'iso.move',
       'iso.combat',
+      'game.shield',
       'iso.trigger',
       'iso.camera',
       'content.health.death',
+      'game.combat',
       'game.objectives',
       'game.death',
+      'game.status',
     ],
   },
   {
@@ -374,7 +393,9 @@ describe('aegis describe: built CLI acceptance', () => {
       expect(data.components.map((c) => c.id)).toEqual(
         [...BASE_COMPONENTS, ...game.stock.components, ...game.components].sort(),
       );
-      expect(data.resources.ids).toEqual(game.stock.resources);
+      expect(data.resources.ids).toEqual(
+        'resources' in game ? game.resources : game.stock.resources,
+      );
       expect(data.systems.order.map((s) => s.name)).toEqual(game.systems);
       expect(data.systems.unresolved).toEqual([]);
       expect(data.prefabs).toEqual({ catalog: [], declared: false, expanded: false });
