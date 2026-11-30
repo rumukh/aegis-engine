@@ -89,9 +89,35 @@ const terrainNames = [
   'spikes',
   'lava',
 ];
+const entities = sceneResult.value.entities ?? [];
+const named = (id) => entities.find((entity) => entity.id === id);
+const withComponent = (component) =>
+  entities.filter((entity) => entity.components?.[component] !== undefined);
+const critters = entities.filter((entity) => entity.tags?.includes('Critter'));
+const platforms = withComponent('KinematicPlatform');
+const ferries = platforms.filter((entity) => entity.components.KinematicPlatform.axis === 'x');
+const relays = withComponent('Relay');
+const cogs = withComponent('Cog');
+const springs = withComponent('Spring');
+const hazards = entities.filter(
+  (entity) => entity.components?.Trigger?.kind === 'hazard' && entity.id.startsWith('hazard-'),
+);
+const goal = named('goal');
+if (goal === undefined) throw new Error('[coyote-gap] The summit goal is required.');
+
 /** @type {Map<string, import('@aegis/render-three/presentation/schema').Pose[]>} */
 const terrainInstances = new Map();
 const solid = (col, row) => tilemap.legend[collision.data[row]?.[col]]?.solid === true;
+
+// Dock girders frame every ferry crossing: three cells of shore on each side of the track.
+const girderCells = new Set();
+for (const ferry of ferries) {
+  const body = ferry.components.KinematicPlatform;
+  const left = Math.floor(body.min - body.halfWidth);
+  const right = Math.floor(body.max + body.halfWidth);
+  for (let col = left - 3; col < left; col++) girderCells.add(col);
+  for (let col = right; col < right + 3; col++) girderCells.add(col);
+}
 
 // Find contiguous faces *in the collision grid*. A stratum spans a cliff rather than
 // repeating once per physics cell. Industrial panels and dock girders keep their true pitch.
@@ -99,7 +125,7 @@ function faceAt(col, row) {
   if (!solid(col, row)) return null;
   if (col === tilemap.width - 1) return 'panel';
   if (solid(col, row - 1)) return 'rock';
-  return (col >= 17 && col < 20) || (col >= 27 && col < 30) ? 'girder' : 'edge';
+  return girderCells.has(col) ? 'girder' : 'edge';
 }
 const painted = new Set();
 const key = (col, row) => row * tilemap.width + col;
@@ -134,6 +160,23 @@ for (let row = 0; row < tilemap.height; row++) {
   }
 }
 
+/** World y of the walkable top of column `col`, or `null` over a gap. */
+function surfaceAt(col) {
+  for (let row = 0; row < tilemap.height; row++) if (solid(col, row)) return tilemap.height - row;
+  return null;
+}
+
+// Warning posts mark every ledge that drops away into a gap or onto lower ground.
+const ledgeMarks = [];
+for (let col = 0; col < tilemap.width - 1; col++) {
+  const here = surfaceAt(col);
+  const next = surfaceAt(col + 1);
+  if (here !== null && (next === null || next < here - 1))
+    ledgeMarks.push({ position: [col + 1 - 0.08, here - 0.32, 0.2], scale: [0.16, 0.64, 1] });
+  if (next !== null && (here === null || here < next - 1))
+    ledgeMarks.push({ position: [col + 1 + 0.08, next - 0.32, 0.2], scale: [0.16, 0.64, 1] });
+}
+
 /** @returns {import('@aegis/render-three/presentation/schema').Decoration} */
 function prop(id, frame, position, height) {
   return {
@@ -142,10 +185,35 @@ function prop(id, frame, position, height) {
     pose: { position, scale: [height * 0.75, height, 1] },
   };
 }
+/** A machinery prop standing on the ground at `x`, at the column's own surface height. */
+function standing(id, frame, x, height, depth = -0.2) {
+  const surface = surfaceAt(Math.floor(x));
+  if (surface === null) throw new Error(`[coyote-gap] Prop "${id}" has no ground at x=${x}.`);
+  return prop(id, frame, [x, surface + height / 2 - 0.12, depth], height);
+}
 
 const heroPixel = 0.008;
 const beetlePixel = 0.009;
-const deckPixel = 3 / (atlas.textures.ferry.deck.right - atlas.textures.ferry.deck.left);
+const deckPixel = (halfWidth) =>
+  (2 * halfWidth) / (atlas.textures.ferry.deck.right - atlas.textures.ferry.deck.left);
+const beaconPose = (height) => ({
+  position: [0, (329 / 352 - 0.5) * height - 1, 0.4],
+  scale: [(256 / 352) * height, height, 1],
+});
+const relayLit = (relay) => ({
+  entity: relay.id,
+  component: 'Relay',
+  field: 'lit',
+  equals: true,
+});
+const run = (field) => ({ entity: 'player', component: 'CoyoteRun', field });
+const relayTitle = (relay) => relay.components.Relay.title;
+const relayPosition = (entity) => entity.components.Transform.position;
+
+// The parallax layers repeat along the traverse so the camera never runs off their painted edge.
+// A layer with parallax p sits centred on screen at camera x = C when its pose x = (1 - p)C + 2.5p.
+const along = (parallax, cameras) =>
+  cameras.map((camera) => (1 - parallax) * camera + 2.5 * parallax);
 
 /** @type {import('@aegis/render-three/presentation/schema').PresentationSource} */
 export const coyotePresentation = {
@@ -174,7 +242,20 @@ export const coyotePresentation = {
         'effects',
       ].map(sheet),
       ...terrainNames.map(terrainAsset),
-      ...['jump', 'landing', 'stomp', 'ferry', 'beacon', 'fall', 'canyon-air'].map((name) => ({
+      ...[
+        'jump',
+        'landing',
+        'stomp',
+        'ferry',
+        'beacon',
+        'fall',
+        'cog',
+        'cell',
+        'spring',
+        'streak',
+        'fanfare',
+        'canyon-air',
+      ].map((name) => ({
         ...audioAsset(name),
         id: `sound-${name}`,
       })),
@@ -216,10 +297,10 @@ export const coyotePresentation = {
           scale: [160 * heroPixel, 192 * heroPixel, 1],
         },
       },
-      {
-        target: { name: 'critter' },
+      ...critters.map((critter) => ({
+        target: { name: critter.id },
         visual: {
-          kind: 'sprite',
+          kind: /** @type {'sprite'} */ ('sprite'),
           texture: 'critter',
           frame: 'walk-0',
           animations: {
@@ -228,43 +309,67 @@ export const coyotePresentation = {
             dead: { frames: ['stomped'], frameTicks: 1 },
           },
         },
-        fit: 'authored',
+        fit: /** @type {'authored'} */ ('authored'),
         pose: {
           position: [0, (atlas.textures.critter.anchor.y - 64) * beetlePixel - 0.4, 0.65],
           scale: [128 * beetlePixel, 128 * beetlePixel, 1],
         },
-      },
-      {
-        target: { name: 'platform' },
-        visual: { kind: 'sprite', texture: 'ferry' },
-        fit: 'authored',
-        pose: {
-          position: [0, 0.5 - (96 - atlas.textures.ferry.deck.top) * deckPixel, 0.65],
-          scale: [512 * deckPixel, 192 * deckPixel, 1],
-        },
-      },
+      })),
+      ...platforms.map((platform) => {
+        const pixel = deckPixel(platform.components.KinematicPlatform.halfWidth);
+        return {
+          target: { name: platform.id },
+          visual: { kind: /** @type {'sprite'} */ ('sprite'), texture: 'ferry' },
+          fit: /** @type {'authored'} */ ('authored'),
+          pose: {
+            position: [0, 0.5 - (96 - atlas.textures.ferry.deck.top) * pixel, 0.65],
+            scale: [512 * pixel, 192 * pixel, 1],
+          },
+        };
+      }),
+      ...relays.map((relay) => ({
+        target: { name: relay.id },
+        visual: { kind: /** @type {'sprite'} */ ('sprite'), texture: 'beacon', frame: 'idle' },
+        fit: /** @type {'authored'} */ ('authored'),
+        pose: beaconPose(3),
+      })),
       {
         target: { name: 'goal' },
         visual: { kind: 'sprite', texture: 'beacon', frame: 'idle' },
         fit: 'authored',
-        pose: {
-          position: [0, (329 / 352 - 0.5) * 3 - 1, 0.4],
-          scale: [(256 / 352) * 3, 3, 1],
+        pose: { ...beaconPose(4), position: [0, (329 / 352 - 0.5) * 4 - 1, 0.4] },
+      },
+      ...cogs.map((cog) => ({
+        target: { name: cog.id },
+        visual: {
+          kind: /** @type {'sprite'} */ ('sprite'),
+          texture: 'effects',
+          frame: 'cog',
         },
-      },
+        fit: /** @type {'authored'} */ ('authored'),
+        pose: { position: [0, 0, 0.55], scale: [0.78, 0.78, 1] },
+      })),
+      ...springs.map((spring) => ({
+        target: { name: spring.id },
+        visual: {
+          kind: /** @type {'sprite'} */ ('sprite'),
+          texture: 'effects',
+          frame: 'spring',
+        },
+        fit: /** @type {'authored'} */ ('authored'),
+        // Pixel 118 of the 128 px cell is the base plate, which sits on the surface 0.4 below.
+        pose: { position: [0, (118 / 128 - 0.5) * 1.2 - 0.4, 0.5], scale: [1.2, 1.2, 1] },
+      })),
       // These paintings fill the actual lethal volumes up to the deck, not just the bottom tiles.
-      {
-        target: { name: 'hazard-pit' },
-        visual: { kind: 'sprite', texture: 'terrain-spikes' },
-        fit: 'bounds',
-        pose: { position: [0, 0, -0.85] },
-      },
-      {
-        target: { name: 'hazard-lava' },
-        visual: { kind: 'sprite', texture: 'terrain-lava' },
-        fit: 'bounds',
-        pose: { position: [0, 0, -0.85] },
-      },
+      ...hazards.map((hazard) => ({
+        target: { name: hazard.id },
+        visual: {
+          kind: /** @type {'sprite'} */ ('sprite'),
+          texture: hazard.id.startsWith('hazard-lava') ? 'terrain-lava' : 'terrain-spikes',
+        },
+        fit: /** @type {'bounds'} */ ('bounds'),
+        pose: { position: /** @type {[number, number, number]} */ ([0, 0, -0.85]) },
+      })),
     ],
     objects: [
       {
@@ -273,12 +378,15 @@ export const coyotePresentation = {
         anchor: 'camera',
         pose: { position: [0, 1, -70], scale: [36, 24, 1] },
       },
-      {
-        id: 'distant-works',
-        visual: { kind: 'sprite', texture: 'midground' },
+      ...along(0.35, [33.6, 160, 290]).map((x, index) => ({
+        id: index === 0 ? 'distant-works' : `distant-works-${index + 1}`,
+        visual: /** @type {import('@aegis/render-three/presentation/schema').VisualSpec} */ ({
+          kind: 'sprite',
+          texture: 'midground',
+        }),
         parallax: 0.35,
-        pose: { position: [23, -3, -14], scale: [84, 35, 1] },
-      },
+        pose: { position: [Math.round(x * 10) / 10, -3, -14], scale: [84, 35, 1] },
+      })),
       {
         id: 'sunlit-air',
         visual: { kind: 'sprite', texture: 'effects', frame: 'ember-glow', material: 'haze' },
@@ -294,6 +402,7 @@ export const coyotePresentation = {
         }),
         instances,
       })),
+      // Sector 1 · Amber Gate
       prop('departure-turbine', 'turbine', [0.8, 6.85, -0.4], 4),
       prop('departure-route', 'direction', [5.7, 6.05, -0.2], 2.3),
       prop('plateau-compressor', 'compressor', [12.5, 6.65, -0.2], 3.5),
@@ -304,34 +413,127 @@ export const coyotePresentation = {
       },
       prop('far-route', 'direction', [35.6, 6.05, -0.2], 2.3),
       prop('beacon-works', 'compressor', [44.6, 7.4, -0.3], 3),
+      // Sector 2 · Beetle Terraces
+      standing('terrace-turbine', 'turbine', 50.5, 4, -0.4),
+      standing('terrace-route', 'direction', 62, 2.3),
+      standing('duo-compressor', 'compressor', 78.5, 3.5),
+      standing('spring-route', 'direction', 87.6, 2.3),
+      standing('terraces-relay-works', 'compressor', 113, 3),
+      // Sector 3 · Lava Works
+      standing('lake-gantry', 'gantry', 118.2, 4.5, -0.4),
+      standing('island-route', 'direction', 132, 2.3),
       {
-        id: 'ferry-rail',
-        visual: { kind: 'primitive', shape: 'plane', material: 'track' },
-        pose: { position: [23.5, 4.31, 0.25], scale: [7, 0.035, 1] },
+        ...standing('far-lake-gantry', 'gantry', 146.3, 4.5, -0.4),
+        pose: { position: [146.3, 10.13, -0.4], rotation: [0, 180, 0], scale: [3.375, 4.5, 1] },
       },
+      standing('lift-turbine', 'turbine', 151.5, 4, -0.4),
+      standing('clifftop-compressor', 'compressor', 161, 3.5),
+      standing('works-relay-turbine', 'turbine', 195.2, 4, -0.4),
+      // Sector 4 · Spring Cliffs
+      standing('cliffs-route', 'direction', 198, 2.3),
+      standing('plateau-turbine', 'turbine', 227, 4, -0.4),
+      standing('ledge-compressor', 'compressor', 246.5, 3.5),
+      standing('cliffs-relay-works', 'compressor', 259.5, 3),
+      // Sector 5 · Summit Run
+      standing('summit-lake-gantry', 'gantry', 262.5, 4.5, -0.4),
+      standing('summit-route', 'direction', 282.6, 2.3),
+      standing('summit-turbine', 'turbine', 310.2, 4, -0.4),
+      standing('summit-works', 'compressor', 317.2, 3, -0.3),
+      ...ferries.map((ferry, index) => {
+        const body = ferry.components.KinematicPlatform;
+        const deck = ferry.components.Transform.position.y + body.halfHeight;
+        return {
+          id: index === 0 ? 'ferry-rail' : `ferry-rail-${index + 1}`,
+          visual: /** @type {import('@aegis/render-three/presentation/schema').VisualSpec} */ ({
+            kind: 'primitive',
+            shape: 'plane',
+            material: 'track',
+          }),
+          pose: {
+            position: [(body.min + body.max) / 2, deck - 0.69, 0.25],
+            scale: [body.max - body.min + 2 * body.halfWidth, 0.035, 1],
+          },
+        };
+      }),
       {
         id: 'dock-markings',
         visual: { kind: 'primitive', shape: 'plane', material: 'surface-warning' },
-        instances: [
-          { position: [6.92, 4.68, 0.2], scale: [0.16, 0.64, 1] },
-          { position: [10.08, 4.68, 0.2], scale: [0.16, 0.64, 1] },
-          { position: [19.92, 4.68, 0.2], scale: [0.16, 0.64, 1] },
-          { position: [27.08, 4.68, 0.2], scale: [0.16, 0.64, 1] },
-          { position: [36.92, 4.68, 0.2], scale: [0.16, 0.64, 1] },
-          { position: [39.08, 4.68, 0.2], scale: [0.16, 0.64, 1] },
-        ],
+        instances: ledgeMarks,
       },
       {
         id: 'beacon-deck',
         visual: { kind: 'primitive', shape: 'plane', material: 'surface-grating' },
-        pose: { position: [43.5, 5.88, 0.2], scale: [3, 0.24, 1] },
+        instances: [...relays, goal].map((entity) => ({
+          position: [relayPosition(entity).x, relayPosition(entity).y - 1.12, 0.2],
+          scale: [3, 0.24, 1],
+        })),
       },
+      ...relays.map((relay) => ({
+        id: `${relay.id}-halo`,
+        visual: /** @type {import('@aegis/render-three/presentation/schema').VisualSpec} */ ({
+          kind: 'sprite',
+          texture: 'effects',
+          frame: 'signal-glow',
+          material: 'signal',
+        }),
+        pose: {
+          position: [relayPosition(relay).x, relayPosition(relay).y + 1, 0.3],
+          scale: [2.8, 2.8, 1],
+        },
+        motion: {
+          kind: /** @type {'pulse'} */ ('pulse'),
+          axis: 'x',
+          amplitude: 0.07,
+          periodTicks: 110,
+        },
+        visibleWhen: relayLit(relay),
+      })),
       {
         id: 'signal-halo',
         visual: { kind: 'sprite', texture: 'effects', frame: 'signal-glow', material: 'signal' },
-        pose: { position: [43.5, 8, 0.3], scale: [2.8, 2.8, 1] },
+        pose: {
+          position: [relayPosition(goal).x, relayPosition(goal).y + 1.5, 0.3],
+          scale: [3.8, 3.8, 1],
+        },
         motion: { kind: 'pulse', axis: 'x', amplitude: 0.07, periodTicks: 110 },
       },
+      // Four sky points over the summit that the finale bursts from.
+      ...[
+        [-5, 4.5],
+        [-2, 6.5],
+        [2, 6],
+        [5, 4],
+      ].map(([dx, dy], index) => ({
+        id: `summit-flare-${index + 1}`,
+        visual: /** @type {import('@aegis/render-three/presentation/schema').VisualSpec} */ ({
+          kind: 'sprite',
+          texture: 'effects',
+          frame: 'clear',
+        }),
+        pose: {
+          position: [relayPosition(goal).x + dx, relayPosition(goal).y + dy, 0.6],
+          scale: [1, 1, 1],
+        },
+      })),
+      ...cogs.map((cog) => ({
+        id: `${cog.id}-glow`,
+        visual: /** @type {import('@aegis/render-three/presentation/schema').VisualSpec} */ ({
+          kind: 'sprite',
+          texture: 'effects',
+          frame: 'ember-glow',
+          material: 'haze',
+        }),
+        anchor: { entity: cog.id },
+        pose: { position: [0, 0, 0.5], scale: [1.3, 1.3, 1] },
+        // A taken cog stays in the world with its Sprite hidden; its glow goes with it.
+        visibleWhen: { entity: cog.id, component: 'Sprite', field: 'visible', equals: true },
+        motion: {
+          kind: /** @type {'pulse'} */ ('pulse'),
+          axis: 'y',
+          amplitude: 0.12,
+          periodTicks: 48,
+        },
+      })),
       {
         id: 'landing-dust',
         visual: { kind: 'sprite', texture: 'effects', frame: 'clear', material: 'dust' },
@@ -341,21 +543,35 @@ export const coyotePresentation = {
       {
         id: 'stomp-flash',
         visual: { kind: 'sprite', texture: 'effects', frame: 'clear' },
-        anchor: { entity: 'critter' },
-        pose: { position: [0, 0.12, 0.8], scale: [1.4, 1.4, 1] },
+        anchor: { entity: 'player' },
+        pose: { position: [0, -0.62, 0.8], scale: [1.4, 1.4, 1] },
       },
       {
-        id: 'ferry-lamp',
-        visual: { kind: 'sprite', texture: 'effects', frame: 'signal-glow', material: 'signal' },
-        anchor: { entity: 'platform' },
+        id: 'pickup-spark',
+        visual: { kind: 'sprite', texture: 'effects', frame: 'clear' },
+        anchor: { entity: 'player' },
+        pose: { position: [0, 0.2, 0.85], scale: [1.1, 1.1, 1] },
+      },
+      ...platforms.map((platform, index) => ({
+        id: index === 0 ? 'ferry-lamp' : `ferry-lamp-${index + 1}`,
+        visual: /** @type {import('@aegis/render-three/presentation/schema').VisualSpec} */ ({
+          kind: 'sprite',
+          texture: 'effects',
+          frame: 'signal-glow',
+          material: 'signal',
+        }),
+        anchor: { entity: platform.id },
         pose: { position: [0, -0.03, 0.7], scale: [1.25, 0.5, 1] },
-      },
-      {
-        id: 'near-canyon',
-        visual: { kind: 'sprite', texture: 'foreground' },
+      })),
+      ...along(0.1, [25.2, 125, 225, 320]).map((x, index) => ({
+        id: index === 0 ? 'near-canyon' : `near-canyon-${index + 1}`,
+        visual: /** @type {import('@aegis/render-three/presentation/schema').VisualSpec} */ ({
+          kind: 'sprite',
+          texture: 'foreground',
+        }),
         parallax: 0.1,
-        pose: { position: [23, 8, 0.95], scale: [90, 30, 1] },
-      },
+        pose: { position: [Math.round(x * 10) / 10, 8, 0.95], scale: [90, 30, 1] },
+      })),
     ],
     effects: [
       {
@@ -378,28 +594,104 @@ export const coyotePresentation = {
       {
         event: 'enemy.killed',
         kind: 'frames',
-        target: { entity: 'critter' },
-        frames: ['stomped', 'clear'],
-        frameTicks: 10,
-        durationTicks: 12,
-        holdLast: true,
-      },
-      {
-        event: 'enemy.killed',
-        kind: 'frames',
         target: { object: 'stomp-flash' },
         frames: ['impact', 'spark', 'clear'],
         frameTicks: 3,
         durationTicks: 9,
       },
       {
+        event: 'stomp.streak',
+        kind: 'burst',
+        target: { object: 'stomp-flash' },
+        color: '#ffd58b',
+        count: 16,
+        amount: 0.2,
+        durationTicks: 30,
+      },
+      ...platforms.map((platform, index) => ({
         event: 'platform.boarded',
-        kind: 'pulse',
-        target: { object: 'ferry-lamp' },
+        kind: /** @type {'pulse'} */ ('pulse'),
+        target: { object: index === 0 ? 'ferry-lamp' : `ferry-lamp-${index + 1}` },
         color: '#c9ffe7',
         amount: 0.4,
         durationTicks: 24,
+      })),
+      {
+        event: 'cog.collected',
+        kind: 'frames',
+        target: { object: 'pickup-spark' },
+        frames: ['cog', 'spark', 'clear'],
+        frameTicks: 3,
+        durationTicks: 9,
       },
+      {
+        event: 'cog.collected',
+        kind: 'burst',
+        target: { object: 'pickup-spark' },
+        color: '#ffcf7a',
+        count: 6,
+        amount: 0.1,
+        durationTicks: 18,
+      },
+      {
+        event: 'cell.gained',
+        kind: 'burst',
+        target: { object: 'pickup-spark' },
+        color: '#a5f3e0',
+        count: 20,
+        amount: 0.22,
+        durationTicks: 40,
+      },
+      {
+        event: 'cogs.all',
+        kind: 'burst',
+        target: { object: 'pickup-spark' },
+        color: '#fff1c8',
+        count: 28,
+        amount: 0.24,
+        durationTicks: 50,
+      },
+      {
+        event: 'spring.launched',
+        kind: 'burst',
+        target: { object: 'landing-dust' },
+        color: '#a5f3e0',
+        count: 8,
+        amount: 0.16,
+        durationTicks: 18,
+      },
+      {
+        event: 'player.respawned',
+        kind: 'burst',
+        target: { object: 'pickup-spark' },
+        color: '#e76448',
+        count: 12,
+        amount: 0.16,
+        durationTicks: 24,
+      },
+      ...relays.flatMap((relay) => {
+        const event = `sector.${relay.components.Relay.index}.cleared`;
+        return [
+          {
+            event,
+            kind: /** @type {'frames'} */ ('frames'),
+            target: { entity: relay.id },
+            frames: ['active'],
+            frameTicks: 1,
+            durationTicks: 1,
+            holdLast: true,
+          },
+          {
+            event,
+            kind: /** @type {'burst'} */ ('burst'),
+            target: { object: `${relay.id}-halo` },
+            color: '#b5f3d4',
+            count: 14,
+            amount: 0.18,
+            durationTicks: 56,
+          },
+        ];
+      }),
       {
         event: 'level.completed',
         kind: 'frames',
@@ -423,10 +715,19 @@ export const coyotePresentation = {
         kind: 'burst',
         target: { object: 'signal-halo' },
         color: '#b5f3d4',
-        count: 14,
-        amount: 0.18,
-        durationTicks: 56,
+        count: 24,
+        amount: 0.22,
+        durationTicks: 70,
       },
+      ...['#ffd58b', '#a5f3e0', '#e76448', '#fff1c8'].map((color, index) => ({
+        event: 'level.completed',
+        kind: /** @type {'burst'} */ ('burst'),
+        target: { object: `summit-flare-${index + 1}` },
+        color,
+        count: 18,
+        amount: 0.24,
+        durationTicks: 80,
+      })),
       {
         event: 'player.died',
         kind: 'frames',
@@ -445,19 +746,47 @@ export const coyotePresentation = {
         { event: 'player.landed', asset: 'sound-landing', volume: 0.52, cooldownTicks: 5 },
         { event: 'enemy.killed', asset: 'sound-stomp', volume: 0.64 },
         { event: 'platform.boarded', asset: 'sound-ferry', volume: 0.7 },
-        { event: 'level.completed', asset: 'sound-beacon', volume: 0.8 },
+        { event: 'level.completed', asset: 'sound-fanfare', volume: 0.85 },
         { event: 'player.died', asset: 'sound-fall', volume: 0.7 },
+        {
+          event: 'cog.collected',
+          asset: 'sound-cog',
+          volume: 0.55,
+          cooldownTicks: 2,
+          maxVoices: 3,
+        },
+        { event: 'cell.gained', asset: 'sound-cell', volume: 0.75 },
+        { event: 'cogs.all', asset: 'sound-cell', volume: 0.8 },
+        { event: 'relay.lit', asset: 'sound-beacon', volume: 0.8 },
+        { event: 'sector.perfect', asset: 'sound-streak', volume: 0.6 },
+        { event: 'spring.launched', asset: 'sound-spring', volume: 0.6 },
+        { event: 'stomp.streak', asset: 'sound-streak', volume: 0.7 },
+        { event: 'player.respawned', asset: 'sound-fall', volume: 0.55 },
       ],
     },
-    ui: { accent: '#efb86a', eyebrow: 'The Amber Traverse', cover: 'canyon' },
+    ui: {
+      accent: '#efb86a',
+      eyebrow: 'The Amber Traverse',
+      cover: 'canyon',
+    },
     hud: {
       playerName: 'player',
       winEvent: 'level.completed',
       loseEvents: ['player.died'],
+      bindings: {
+        objective: run('objective'),
+        status: run('status'),
+        subtitle: run('toast'),
+        subtitleUntil: run('toastUntil'),
+      },
       steps: [
-        { id: 'patrol', label: 'Stomp the furnace beetle', event: 'enemy.killed' },
-        { id: 'ferry', label: 'Board and ride the ferry', event: 'platform.boarded' },
-        { id: 'beacon', label: 'Light the far beacon', event: 'level.completed' },
+        ...relays.map((relay) => ({
+          id: relay.id,
+          label: `Light Relay ${relay.components.Relay.index} · ${relayTitle(relay)}`,
+          event: `sector.${relay.components.Relay.index}.cleared`,
+        })),
+        { id: 'beacon', label: 'Light the summit beacon', event: 'level.completed' },
+        { id: 'cogs', label: `Recover all ${cogs.length} brass cogs`, event: 'cogs.all' },
       ],
     },
   },
@@ -467,15 +796,17 @@ export const coyotePresentation = {
 export const platformer = {
   id: 'platformer',
   title: 'Coyote Gap',
-  blurb: 'An engineer, a furnace beetle and a rail ferry above a sunlit industrial canyon.',
-  objective: 'Stomp the beetle, ride the ferry, then leap to the far beacon.',
+  blurb:
+    'An engineer, furnace beetles, rail ferries and spring pads across five sectors of a sunlit industrial canyon.',
+  objective:
+    'Light four relays, recover every brass cog and leap to the summit beacon. Every 10 cogs earns a spare cell.',
   plugin: coyoteGapPlugin,
   pluginModule: '@aegis/game-platformer',
   pluginExport: 'coyoteGapPlugin',
   packageDir: 'games/platformer',
   scene: 'games/platformer/levels/coyote-gap.scene.json',
   script: 'games/platformer/play/coyote-gap.input',
-  scriptTicks: 400,
+  scriptTicks: 2900,
   acceptance: { winEvent: 'level.completed', playerName: 'player' },
   presentation: coyotePresentation,
 };

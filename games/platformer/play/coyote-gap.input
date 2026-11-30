@@ -1,15 +1,51 @@
-# Coyote Gap — a completing run. Tick numbers are tuned against the real
-# physics (see docs/games/platformer.md). Note the deliberate GAP in the Right
-# hold: the lava ferry is non-bridging, so we board it and then stand still and
-# let it carry us — walking is not an option.
-press Jump @28          # beat 2: clear the spike pit onto the plateau
-press Jump @74          # beat 3: stomp the critter from above -> enemy.killed + bounce
+# Coyote Gap: The Amber Traverse — a rank-S run (every cog, no spare cell spent).
+# Tick numbers are tuned against the real physics (see docs/games/platformer.md).
+# Note the deliberate GAPS in the Right holds: ferries and the lift are ridden
+# standing still, and two beetles are stomped with a vertical hop.
 
-hold Right 0..126       # beats 1-3: run to the lip of the lava gap, then STOP on solid ground
-hold Right 138..152     # beat 4a: the ferry has docked left -> step aboard (platform.boarded)
-                        # beat 4b: ticks 152..189 Right is UN-HELD -- we stand still and the
-                        #          ferry carries us across the lava (x rises with no input)
-hold Right 190..400     # beat 4c: ferry has reached the right dock -> walk off onto the ledge,
-                        #          then keep running toward the coyote gap
-press Jump @288         # beat 5: coyote jump, pressed a few ticks after running off the ledge
-press Jump @317         # beat 6: buffered jump, pressed before touchdown to mount the goal pillar
+# Sector 1 · Amber Gate (the original course, beat for beat)
+hold Right 0..126       # run to the lip of the lava gap, then STOP on solid ground
+press Jump @28          # clear the spike pit (cog over the pit)
+press Jump @74          # stomp the beetle from above -> enemy.killed + bounce
+hold Right 138..152     # the ferry has docked left -> step aboard (platform.boarded)
+                        # ticks 152..189 Right is UN-HELD: the ferry carries us over the lava
+hold Right 190..656     # walk off onto the ledge and keep running
+press Jump @288         # coyote jump, pressed a few ticks after running off the ledge
+press Jump @317         # buffered jump onto the pillar -> Relay 1 lights (t328)
+
+# Sector 2 · Beetle Terraces
+press Jump @452         # up the first terrace
+press Jump @502         # up the second terrace, landing on beetle 2 (stomp)
+press Jump @566         # over the spike pit onto beetle 3 (double stomp)
+press Jump @604         # ...
+press Jump @657         # vertical hop: beetle 4 walks under us (triple stomp)
+hold Right 682..962     # spring pad -> cog ledge -> Relay 2 (t886) -> board ferry 2
+
+# Sector 3 · Lava Works
+hold Right 1050..1086   # walk off ferry 2 onto the island, then wait for ferry 3
+hold Right 1134..1157   # board ferry 3 and stand at its centre
+press Jump @1185        # speed-matched hop for the high lava cog:
+hold Right 1185..1192   #   half the airtime holding Right keeps pace with the ferry
+hold Right 1209..1216
+hold Right 1245..2128   # dismount, then on through the lift and gantries
+press Jump @1276        # stomp beetle 5
+press Jump @1420        # leap from the rising lift onto the cliff
+press Jump @1464        # stomp beetle 6
+press Jump @1521        # gantry hops over the lava
+press Jump @1560
+press Jump @1597        # -> Relay 3 (t1700)
+
+# Sector 4 · Spring Cliffs
+press Jump @1814        # spring 2 -> slab -> slab -> drop onto the pillar spring
+press Jump @1936        # off the high slab onto the plateau
+press Jump @2072        # up onto the beetle ledge, stomping beetle 7
+press Jump @2140        # vertical hop on beetle 8 (double stomp); Right resumes at 2200
+hold Right 2200..2374   # -> Relay 4 (t2294) -> board ferry 4
+
+# Sector 5 · Summit Run
+hold Right 2468..2488   # dismount ferry 4 and stop
+press Jump @2492        # vertical hop on beetle 9
+hold Right 2540..2900   # spring 4 onto the summit approach
+press Jump @2645        # three gap leaps, each through a cog
+press Jump @2698
+press Jump @2743        # onto the summit -> every cog (t2777) -> beacon lit, rank S (t2794)

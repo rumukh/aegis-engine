@@ -26,7 +26,21 @@ import {
 } from '@aegis/mode-platformer';
 import { COYOTE_GAP_COMPONENTS } from './components.js';
 import { COYOTE_GAP_GAME_SYSTEMS } from './systems.js';
-import { DAMAGE_TAKEN, ENEMY_KILLED, LEVEL_COMPLETED, PLAYER_DIED } from './events.js';
+import {
+  CELL_GAINED,
+  COG_COLLECTED,
+  COGS_ALL,
+  DAMAGE_TAKEN,
+  ENEMY_KILLED,
+  LEVEL_COMPLETED,
+  PLAYER_DIED,
+  PLAYER_RESPAWNED,
+  RELAY_LIT,
+  SECTOR_CLEARED,
+  SECTOR_PERFECT,
+  SPRING_LAUNCHED,
+  STOMP_STREAK,
+} from './events.js';
 
 /** Build the full Coyote Gap schedule: mode movement/collision + content health + game logic. */
 export function coyoteGapSchedule(): Schedule {
@@ -49,7 +63,24 @@ export const coyoteGapPlugin: ModePlugin = {
     [DAMAGE_TAKEN]: { fields: { amount: 'number', source: { enum: ['critter', 'hazard'] } } },
     [ENEMY_KILLED]: { fields: { name: { nullable: 'string' }, tick: 'number' } },
     [PLAYER_DIED]: { fields: { cause: 'string', tick: 'number' } },
-    [LEVEL_COMPLETED]: { fields: { tick: 'number' } },
+    [LEVEL_COMPLETED]: {
+      fields: { tick: 'number', cogs: 'number', total: 'number', falls: 'number', rank: 'string' },
+    },
+    [COG_COLLECTED]: {
+      fields: { name: { nullable: 'string' }, cogs: 'number', total: 'number', tick: 'number' },
+    },
+    [COGS_ALL]: { fields: { total: 'number', tick: 'number' } },
+    [CELL_GAINED]: { fields: { cells: 'number', tick: 'number' } },
+    [RELAY_LIT]: {
+      fields: { relay: 'number', title: 'string', cells: 'number', tick: 'number' },
+    },
+    ...Object.fromEntries(SECTOR_CLEARED.map((type) => [type, { fields: { tick: 'number' } }])),
+    [SECTOR_PERFECT]: { fields: { sector: 'number', tick: 'number' } },
+    [PLAYER_RESPAWNED]: {
+      fields: { cause: 'string', cells: 'number', relay: 'number', tick: 'number' },
+    },
+    [SPRING_LAUNCHED]: { fields: { name: { nullable: 'string' }, tick: 'number' } },
+    [STOMP_STREAK]: { fields: { streak: 'number', tick: 'number' } },
   }),
   init: (world: World): void => platformerInit(world),
   systems: () => coyoteGapSchedule(),

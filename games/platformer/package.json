@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Coyote Gap — the proof-of-concept 2D platformer built on @aegis/mode-platformer.",
+  "description": "Coyote Gap: The Amber Traverse — the five-sector 2D platformer built on @aegis/mode-platformer.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
