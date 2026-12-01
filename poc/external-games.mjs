@@ -62,9 +62,9 @@ export const EXTERNAL = [
     id: 'witch-kitchen',
     title: 'Крестец',
     lang: 'ru',
-    subtitle: 'Krestets: A Witch’s Kitchen on the Border of Worlds',
+    subtitle: 'Krestets: A Witch’s Kitchen at the Edge of Worlds',
     eyebrow: 'Cosy turn-based cooking',
-    languages: ['Russian'],
+    languages: ['Russian', 'English'],
     blurb:
       'Keep a tavern where four roads meet between worlds, and cook for its guests with feelings instead of ingredients, one turn-based night at a time.',
     url: 'https://rumukh.github.io/witch-kitchen/',
@@ -84,9 +84,9 @@ export const EXTERNAL = [
     id: 'fluffy-bureau',
     title: 'Пушистое бюро расследований',
     lang: 'ru',
-    subtitle: 'The Fluffy Investigation Bureau',
+    subtitle: 'The Fluffy Bureau of Investigation',
     eyebrow: 'Cosy family detective game',
-    languages: ['Russian'],
+    languages: ['Russian', 'English'],
     blurb:
       'Solve gentle mysteries in a storybook town with ciphers, minigames and a notebook of clues, alone or as a family on one device.',
     url: 'https://rumukh.github.io/fluffy-bureau/',
