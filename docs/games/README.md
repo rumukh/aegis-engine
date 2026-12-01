@@ -11,11 +11,11 @@ by assertions over emitted events and world state (ADR-0008), never by looking a
 gameplay is deterministic; the only randomness allowed is the engine's seeded PRNG, and enemy
 behaviour is a pure function of the tick.
 
-| Doc                                | Mode         | Game                 | Length             | The hard thing it proves                                                                                                                                                     |
-| ---------------------------------- | ------------ | -------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`platformer.md`](./platformer.md) | `platformer` | **Coyote Gap**       | ~360 ticks (~6 s)  | Gravity, tile collision, coyote/buffer timing windows, **moving-platform (non-static) collision**                                                                            |
-| [`iso.md`](./iso.md)               | `iso`        | **The Server Vault** | ~900 ticks (~15 s) | Grid **pathfinding**, click-to-move, **dynamic repath** on a mutated grid, deterministic patrol + detection, **real-time cooldown combat** (`enemy.killed` + `damage.taken`) |
-| [`fps.md`](./fps.md)               | `fps`        | **Sector Breach**    | ~560 ticks (~9 s)  | Look-**steered raycasting/hitscan**, capsule movement, **3D gravity + jump**, `Health` damage                                                                                |
+| Doc                                | Mode         | Game                 | Length                                                            | The hard thing it proves                                                                                                                                                                                |
+| ---------------------------------- | ------------ | -------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`platformer.md`](./platformer.md) | `platformer` | **Coyote Gap**       | ~2,800 ticks (~47 s) rank-S run; several minutes for a first play | Gravity, tile collision, coyote/buffer timing windows, **moving-platform (non-static) collision**, springs, checkpoints and respawn                                                                     |
+| [`iso.md`](./iso.md)               | `iso`        | **The Server Vault** | ~4,000 ticks (~67 s), four decks                                  | Grid **pathfinding**, click-to-move, **dynamic repath** on a mutated grid, **whole-grid deck swaps**, deterministic patrol + detection, **real-time cooldown combat** (`enemy.killed` + `damage.taken`) |
+| [`fps.md`](./fps.md)               | `fps`        | **Sector Breach**    | ~1,800 ticks (~30 s) scripted; 5–10 min first play                | Look-**steered raycasting/hitscan**, capsule movement, **3D gravity + jump**, `Health` damage, telegraphed sentry AI, checkpoints/reboots, score and rank                                               |
 
 ## Why these three cover the engine's surface
 
@@ -73,11 +73,11 @@ and all three `ViewProvider` projections (orthographic, isometric, perspective).
 `.mjs`/`.cjs`) and runs **every** `GameTest` that module exports. So each game keeps its
 playthroughs in a `src/*.gametest.ts`:
 
-| Game               | Discovery module                | Exports                                             |
-| ------------------ | ------------------------------- | --------------------------------------------------- |
-| `games/platformer` | `src/coyote-gap.gametest.ts`    | the winning run + 4 lose playthroughs               |
-| `games/iso`        | `src/server-vault.gametest.ts`  | re-exports the 2 tests defined in `server-vault.ts` |
-| `games/fps`        | `src/sector-breach.gametest.ts` | the winning run, the lose run, the collision probe  |
+| Game               | Discovery module                | Exports                                                                            |
+| ------------------ | ------------------------------- | ---------------------------------------------------------------------------------- |
+| `games/platformer` | `src/coyote-gap.gametest.ts`    | the rank-S traverse, Sector 1 + 5 lose playthroughs                                |
+| `games/iso`        | `src/server-vault.gametest.ts`  | re-exports the winning run, the lose run and the reboot run from `server-vault.ts` |
+| `games/fps`        | `src/sector-breach.gametest.ts` | the winning run, two lose runs, two probes                                         |
 
 They live in `src/`, not `test/`, because each game's `tsconfig.json` excludes `test/` from the
 build — a `defineGameTest` parked there is never compiled and therefore never discovered. That was

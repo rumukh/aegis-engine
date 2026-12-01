@@ -54,7 +54,7 @@
       "kind": "procedural-original-vector-art",
       "source": "source/generate.mjs",
       "reproduction": "node games/platformer/assets/source/generate.mjs",
-      "notes": "Deterministic authored paths and seeded surface detail, with no external images, fonts, or runtime network requests. SVG files have explicit intrinsic sizes and transparent backgrounds where appropriate. Standalone 128x128 terrain cells reuse the atlas source to permit ordinary material sampling/repeat without atlas-edge bleeding. Transparent clear cells in the critter/effect atlases terminate one-shot feedback through the shared frame API; the engineer anchor is the bottom of the idle boot sole at pixel 180."
+      "notes": "Deterministic authored paths and seeded surface detail, with no external images, fonts, or runtime network requests. SVG files have explicit intrinsic sizes and transparent backgrounds where appropriate. Standalone 128x128 terrain cells reuse the atlas source to permit ordinary material sampling/repeat without atlas-edge bleeding. Transparent clear cells in the critter/effect atlases terminate one-shot feedback through the shared frame API; the effect atlas also carries the brass cog pickup and the spring pad; the engineer anchor is the bottom of the idle boot sole at pixel 180."
     },
     {
       "files": [
@@ -64,12 +64,17 @@
         "ferry.wav",
         "beacon.wav",
         "fall.wav",
+        "cog.wav",
+        "cell.wav",
+        "spring.wav",
+        "streak.wav",
+        "fanfare.wav",
         "canyon-air.wav"
       ],
       "kind": "procedural-original-audio",
       "source": "source/generate-audio.mjs",
       "reproduction": "node games/platformer/assets/source/generate-audio.mjs",
-      "notes": "Original restrained spring, impact, mechanical chime, signal, and air cues. Seeded noise and a polynomial oscillator; no samples or external audio. Mono 16-bit PCM WAV at 22050 Hz. Short attack/release envelopes and bounded output prevent clicks and clipping."
+      "notes": "Original restrained spring, impact, mechanical chime, signal, and air cues, plus the traverse's reward cues: cog ping, spare-cell arpeggio, spring whoop, stomp-streak run and summit fanfare. Seeded noise and a polynomial oscillator; no samples or external audio. Mono 16-bit PCM WAV at 22050 Hz. Short attack/release envelopes and bounded output prevent clicks and clipping."
     }
   ]
 }

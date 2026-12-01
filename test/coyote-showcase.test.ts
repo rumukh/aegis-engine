@@ -5,7 +5,7 @@ import { sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Box3, DataTexture, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3 } from 'three';
-import { createSimulation, hashString, Transform } from '@aegis/core';
+import { createSimulation, hashString, Name, Transform } from '@aegis/core';
 import { parseScene, Trigger } from '@aegis/content';
 import { bootstrapScene, parseInputScript } from '@aegis/harness';
 import { KinematicPlatform, PlatformerCollision, TileCollider } from '@aegis/mode-platformer';
@@ -67,7 +67,7 @@ function spriteMap(object: unknown) {
 describe('Coyote Gap real showcase composition', () => {
   it('gives both hosts the original scene, script, profile and closed local asset graph', async () => {
     const prepared = preparePresentation(source, scene);
-    expect(prepared.files).toHaveLength(27);
+    expect(prepared.files).toHaveLength(32);
     expect(prepared.totalBytes).toBeLessThan(2_000_000);
     expect(prepared.files.every((file) => file.provenance !== undefined)).toBe(true);
     expect(prepared.files.map((file) => file.path)).toContain('engineer.svg');
@@ -80,7 +80,7 @@ describe('Coyote Gap real showcase composition', () => {
     expect(dev?.scene).toEqual(scene);
     expect(statik?.sceneText).toBe(readFileSync(platformer.scene, 'utf8'));
     expect(dev?.script).toBe(readFileSync(platformer.script, 'utf8'));
-    expect(platformer.scriptTicks).toBe(400);
+    expect(platformer.scriptTicks).toBe(2900);
     expect(manifest.audio?.cues?.map((cue) => cue.event)).toEqual([
       'player.jumped',
       'player.landed',
@@ -88,6 +88,14 @@ describe('Coyote Gap real showcase composition', () => {
       'platform.boarded',
       'level.completed',
       'player.died',
+      'cog.collected',
+      'cell.gained',
+      'cogs.all',
+      'relay.lit',
+      'sector.perfect',
+      'spring.launched',
+      'stomp.streak',
+      'player.respawned',
     ]);
   });
 
@@ -107,26 +115,34 @@ describe('Coyote Gap real showcase composition', () => {
           world.getOrThrow(player, TileCollider).halfHeight,
         12,
       );
-      const ferry = entityNamed(world, 'platform');
-      const body = world.getOrThrow(ferry, KinematicPlatform);
-      const position = world.getOrThrow(ferry, Transform).position;
-      const deck = runtime.entity('platform')!.object;
-      const left = deck.localToWorld(new Vector3(17 / 512 - 0.5, 0.5 - 35 / 192, 0));
-      const right = deck.localToWorld(new Vector3(495 / 512 - 0.5, 0.5 - 35 / 192, 0));
-      expect(left.x).toBeCloseTo(position.x - body.halfWidth, 12);
-      expect(right.x).toBeCloseTo(position.x + body.halfWidth, 12);
-      expect(left.y).toBeCloseTo(position.y + body.halfHeight, 12);
-      for (const name of ['hazard-pit', 'hazard-lava']) {
-        const entity = entityNamed(world, name);
-        const trigger = world.getOrThrow(entity, Trigger);
-        const center = world.getOrThrow(entity, Transform).position;
-        const bounds = new Box3().setFromObject(runtime.entity(name)!.root);
-        expect(bounds.min.x).toBeCloseTo(center.x - trigger.half.x, 12);
-        expect(bounds.max.x).toBeCloseTo(center.x + trigger.half.x, 12);
-        expect(bounds.min.y).toBeCloseTo(center.y - trigger.half.y, 12);
-        expect(bounds.max.y).toBeCloseTo(center.y + trigger.half.y, 12);
+      // Every ferry and the lift: the painted deck spans exactly the solid box the player stands on.
+      for (const view of world.query({ has: [KinematicPlatform, Transform] }).views()) {
+        const name = view.get(Name).value;
+        const body = view.get(KinematicPlatform);
+        const position = view.get(Transform).position;
+        const deck = runtime.entity(name)!.object;
+        const left = deck.localToWorld(new Vector3(17 / 512 - 0.5, 0.5 - 35 / 192, 0));
+        const right = deck.localToWorld(new Vector3(495 / 512 - 0.5, 0.5 - 35 / 192, 0));
+        expect(left.x, name).toBeCloseTo(position.x - body.halfWidth, 12);
+        expect(right.x, name).toBeCloseTo(position.x + body.halfWidth, 12);
+        expect(left.y, name).toBeCloseTo(position.y + body.halfHeight, 12);
       }
-
+      // Every lethal volume is painted exactly: spikes or lava fill the real trigger, no more.
+      const hazards = world
+        .query({ has: [Trigger, Name] })
+        .views()
+        .filter((view) => view.get(Trigger).kind === 'hazard');
+      expect(hazards).toHaveLength(12);
+      for (const view of hazards) {
+        const name = view.get(Name).value;
+        const trigger = view.get(Trigger);
+        const center = world.getOrThrow(view.entity, Transform).position;
+        const bounds = new Box3().setFromObject(runtime.entity(name)!.root);
+        expect(bounds.min.x, name).toBeCloseTo(center.x - trigger.half.x, 12);
+        expect(bounds.max.x, name).toBeCloseTo(center.x + trigger.half.x, 12);
+        expect(bounds.min.y, name).toBeCloseTo(center.y - trigger.half.y, 12);
+        expect(bounds.max.y, name).toBeCloseTo(center.y + trigger.half.y, 12);
+      }
       const grid = world.getResource(PlatformerCollision)!;
       const covered = new Set<number>();
       let faces = 0;
@@ -158,13 +174,13 @@ describe('Coyote Gap real showcase composition', () => {
           faces++;
         }
       }
-      expect(covered.size).toBe(180);
+      expect(covered.size).toBe(1682);
       expect(covered.size).toBe(grid.solid.filter(Boolean).length);
       expect(faces).toBeLessThan(covered.size / 2);
       expect(world.snapshot()).toEqual(before);
       runtime.setDebugGeometry(true);
       expect(adapter.scene.getObjectByName('level')!.visible).toBe(true);
-      expect(runtime.stats().legacy.visibleMeshes).toBe(201);
+      expect(runtime.stats().legacy.visibleMeshes).toBe(1895);
       runtime.setDebugGeometry(false);
       expect(runtime.stats().legacy.visibleMeshes).toBe(0);
     } finally {
@@ -216,11 +232,21 @@ describe('Coyote Gap real showcase composition', () => {
             assets.texture('engineer', 'jump'),
           );
       }
-      expect(world.hash()).toBe('d813e4e19db7444d');
-      expect(hashString(hashes.join('|'))).toBe('79d373c4785825ca');
-      expect(spriteMap(runtime.entity('goal')!.object)).toBe(assets.texture('beacon', 'active'));
-      expect(spriteMap(runtime.entity('critter')!.object)).toBe(assets.texture('critter', 'clear'));
-      expect(spriteMap(runtime.entity('player')!.object)).toBe(assets.texture('engineer', 'win-2'));
+      expect(world.hash()).toBe('4c38efbd3634bd75');
+      expect(hashString(hashes.join('|'))).toBe('b56521645cf2bde4');
+      // The original goal is Relay 1 now: lit and haloed, while the summit beacon still waits.
+      expect(spriteMap(runtime.entity('relay-1')!.object)).toBe(assets.texture('beacon', 'active'));
+      expect(runtime.object('relay-1-halo')!.root.visible).toBe(true);
+      expect(runtime.object('relay-2-halo')!.root.visible).toBe(false);
+      expect(spriteMap(runtime.entity('goal')!.object)).toBe(assets.texture('beacon', 'idle'));
+      // The stomped beetle lay flattened, then stopped drawing; the cogs on the route are taken.
+      expect(runtime.entity('critter')!.root.visible).toBe(false);
+      expect(runtime.entity('cog-1')!.root.visible).toBe(false);
+      expect(runtime.entity('cog-9')!.root.visible).toBe(true);
+      expect(runtime.object('cog-1-glow')!.root.visible).toBe(false);
+      // The last cog pickup's spark is still in flight at t400; one second later it has expired.
+      expect(runtime.stats().effects.active).toBeGreaterThan(0);
+      adapter.present(presentationFrame(460));
       expect(runtime.stats().effects.active).toBe(0);
     } finally {
       adapter.dispose();

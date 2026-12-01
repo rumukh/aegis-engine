@@ -65,10 +65,13 @@ unrelated render demos.
 [Game guide](docs/games/platformer.md) ·
 [Source](games/platformer)
 
-Cross a cliffside industrial route, stomp the furnace beetle, ride a ferry over lava and reach
-the far beacon. The playthrough exercises **tile collision, coyote time, jump buffering,
-moving-platform carry and hazards**. Layered scenery, sprite animation, terrain textures and
-event-driven effects stay outside authoritative gameplay.
+Traverse five sectors of a cliffside industrial canyon: stomp furnace beetles in streaks, ride
+ferries and a lift over lava, bounce between spring pads, recover 34 brass cogs and light four relay
+checkpoints on the way to the summit beacon. Every 10 cogs earn a spare cell, relays recharge them,
+and the finish ranks your run (S = every cog, no cell spent). The playthrough exercises **tile
+collision, coyote time, jump buffering, moving-platform carry, hazards, checkpoints and respawn**.
+Layered scenery, sprite animation, terrain textures and event-driven effects stay outside
+authoritative gameplay.
 
 **Controls:** A/D or arrow keys to run; Space/W/Up to jump.
 **Controller:** left stick or D-pad to run; A to jump. The stick preserves analog speed.
@@ -81,12 +84,15 @@ event-driven effects stay outside authoritative gameplay.
 [Game guide](docs/games/iso.md) ·
 [Source](games/iso)
 
-Infiltrate a security facility, engage the sentinel, authorize access and extract the data.
-The route exercises **A\* pathfinding, patrol and detection, line of sight, combat,
-blocked-path handling and a dynamically opened door**. Articulated glTF actors, low tactical
-partitions and readable console/door states keep the map legible.
+Descend the four decks of a live server vault: ambush clockwork patrols in the cold aisles,
+flank a turret that out-ranges you, overload the pylons shielding the Warden, then grab the core
+and survive the lockdown to the uplink. Data caches, repair docks, upgrades between decks, backup
+operatives and a final score and rank make every run worth another. The route exercises
+**A\* pathfinding, patrol and detection, line of sight, combat, blocked-path handling, dynamically
+opened doors and whole-grid deck swaps**. Articulated glTF actors, low tactical partitions and
+readable console/door states keep every deck legible.
 
-**Controls:** click the floor to move; click the guard to attack-move.
+**Controls:** click the floor to move; click a sentinel to attack-move.
 **Controller:** left stick moves the on-screen cursor; A orders movement or attack-move through
 the same picker as the mouse.
 
@@ -98,10 +104,14 @@ the same picker as the mouse.
 [Game guide](docs/games/fps.md) ·
 [Source](games/fps)
 
-Shoot the access panel, breach the blast door, jump the coolant pit and survive the security
-encounter. This slice exercises **capsule movement, wall sliding, mouse look, raycasting,
-hitscan and triggers**. The presentation adds an authored facility, a weapon viewmodel,
-animated machinery and enemy feedback without changing the aim or collision model.
+A four-sector incursion into an orbital station: breach the blast door, clear the security room,
+the cargo spine and the coolant gantry, destroy the reactor Warden, vent its relays and extract
+before the purge. Telegraphed sentries, double-damage crown shots, takedown streaks, data cores,
+checkpoints with suit reboots and a scored, ranked debrief make each run worth replaying. This
+slice exercises **capsule movement, wall sliding, mouse look, raycasting, hitscan, height-aware
+cover and triggers**. The presentation adds an authored facility, a weapon viewmodel, animated
+machinery, state-driven enemy poses and an extraction cinematic without changing the aim or
+collision model.
 
 **Controls:** WASD to move, Space to jump, click the canvas for mouse look, left-click to fire.
 **Controller:** left stick to move, right stick to look, A to jump, RT to fire. Controller look
@@ -188,7 +198,7 @@ instructions use the repository checkout, not a globally published Aegis package
 ### Run the same game without a window
 
 ```powershell
-npx aegis run games\platformer\levels\coyote-gap.scene.json --ticks 400 --input games\platformer\play\coyote-gap.input --json
+npx aegis run games\platformer\levels\coyote-gap.scene.json --ticks 2900 --input games\platformer\play\coyote-gap.input --json
 npx aegis test
 ```
 
@@ -296,7 +306,7 @@ import { coyoteGapPlugin } from '@aegis/game-platformer';
 
 const result = await runScene('games\\platformer\\levels\\coyote-gap.scene.json', {
   plugin: coyoteGapPlugin,
-  ticks: 400,
+  ticks: 2900,
   seed: 'poc-platformer',
   input: await readFile('games\\platformer\\play\\coyote-gap.input', 'utf8'),
   captureHistory: true,
@@ -304,10 +314,11 @@ const result = await runScene('games\\platformer\\levels\\coyote-gap.scene.json'
 
 expectSim(result)
   .eventEmitted('level.completed', 1)
-  .eventEmitted('enemy.killed', 1)
-  .eventEmitted('platform.boarded', 1)
+  .eventEmitted('relay.lit', 4)
+  .eventEmitted('enemy.killed', 9)
+  .eventEmitted('cog.collected', 34)
   .eventNotEmitted('player.died')
-  .hashEquals('d813e4e19db7444d');
+  .hashEquals('dbbfb891e25ce957');
 
 result.assertInvariant('the player stays above the kill plane', (world) => {
   const player = world.query({ has: ['Player', 'Transform'] }).one();

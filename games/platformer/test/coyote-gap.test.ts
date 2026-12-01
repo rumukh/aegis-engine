@@ -7,8 +7,9 @@
  * run headlessly with gameplay assertions.
  *
  * The game's own `coyote-gap.gametest.ts` is a *specification* (exported `defineGameTest`s), not
- * a vitest file; this is the runner that executes them — the winning run and the three lose runs —
- * plus the cross-run + `replay()` determinism proof over the whole per-tick hash timeline.
+ * a vitest file; this is the runner that executes them — the rank-S traverse, the original Sector 1
+ * route, the lose runs and the spare-cell run — plus the cross-run + `replay()` determinism proof
+ * over the whole per-tick hash timeline.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -20,6 +21,8 @@ import coyoteGap, {
   fellOutOfWorldTest,
   GOLDEN_HASH,
   GOLDEN_TRAJECTORY,
+  outOfCellsTest,
+  sectorOneTest,
   spikePitDeathTest,
   trajectoryDigest,
 } from '../src/coyote-gap.gametest.js';
@@ -43,8 +46,16 @@ function commandsOf(script: string): string[] {
 }
 
 describe('Coyote Gap — acceptance', () => {
-  it('completes the level and satisfies every gameplay assertion', async () => {
+  it('completes the five-sector traverse at rank S and satisfies every gameplay assertion', async () => {
     await expectGameTest(coyoteGap);
+  });
+
+  it('still plays the original course as Sector 1, beat for beat, onto Relay 1', async () => {
+    await expectGameTest(sectorOneTest);
+  });
+
+  it('spends a spare cell per fall after Relay 1 and dies when they run out', async () => {
+    await expectGameTest(outOfCellsTest);
   });
 
   // The lose paths. Without these, `eventNotEmitted('player.died')` above is vacuous — it passes
@@ -64,7 +75,7 @@ describe('Coyote Gap — acceptance', () => {
   // "The dead thing stops participating" — the facet the game owns. The mode still steers, falls,
   // carries and even jumps the corpse (reported to the PM), but the level must not be completable
   // by one.
-  it('does not let a corpse driven to the flag finish the level', async () => {
+  it('does not let a corpse driven to Relay 1 light it', async () => {
     await expectGameTest(corpseCannotFinishTest);
   });
 

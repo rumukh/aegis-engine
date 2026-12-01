@@ -1,6 +1,6 @@
-# Platformer PoC — "Coyote Gap"
+# Platformer PoC — "Coyote Gap: The Amber Traverse"
 
-> 2D side-scroller. Reference feel: _Super Mario World_, _Ori_.
+> 2D side-scroller. Reference feel: _Super Mario World_, _Celeste_, _Ori_.
 > Mode: `platformer` (`@aegis/mode-platformer`). Runs headless, verified without pixels.
 
 ## Browser controls
@@ -20,18 +20,50 @@ See [controller setup and lifecycle](../api/gamepad-input.md).
 
 ## Concept and fantasy
 
-A tiny run-right-and-jump level. You are a nimble runner crossing a broken ledge: sprint over a
-pit, bounce off a patrolling critter, ride a moving platform across a lava gap, then leap onto the
-goal flag. For the 20–25 seconds it lasts it should feel _tight_ — a mistimed jump drops you in the
-pit, a mistimed landing lands you on the critter's teeth. It is a compressed anthology of the four
-things a platformer must get right: gravity, collision, timing windows (coyote/buffer) and moving
-geometry.
+You are an expedition engineer relighting a chain of signal relays across a sunlit industrial
+canyon. The route runs through five sectors, each closed by a relay beacon, and ends at the summit
+beacon. Along the way: spike pits and lava lakes, furnace beetles to stomp, rail ferries and a lift
+to ride, spring pads that fling you onto high gantries, and 34 brass cogs tucked along — and just
+off — the ideal line.
+
+The first sector is the original Coyote Gap course, beat for beat: a compressed anthology of the
+four things a platformer must get right (gravity, collision, timing windows and moving geometry).
+The traverse then remixes those verbs with escalating demands, so the player keeps learning:
+
+| Sector | Name            | Columns | New demand                                                                    |
+| ------ | --------------- | ------- | ----------------------------------------------------------------------------- |
+| 1      | Amber Gate      | 0–45    | the original course: spike pit, beetle stomp, ferry carry, coyote + buffer    |
+| 2      | Beetle Terraces | 46–114  | +2 terraces, a beetle gauntlet that rewards a **triple stomp streak**, spring |
+| 3      | Lava Works      | 115–196 | two ferries with an island transfer, a lift, a beetle cliff, gantry hops      |
+| 4      | Spring Cliffs   | 197–260 | a spring chain over a long spike field, a pillar spring, a beetle ledge       |
+| 5      | Summit Run      | 261–318 | a fast ferry, a beetle on the dock, a summit spring and three gap leaps       |
+
+An expert run (every cog, every beetle, no spare cell spent) takes **2,794 ticks — about 47
+seconds**; the original level took 328 ticks (5.5 s). A first-time player who dies, waits for
+ferries, explores for cogs and retries for rank S should expect several minutes.
 
 ## Core loop
 
-Run right → time a jump → land → react to a hazard/enemy → repeat → touch the flag. The only verbs
-are **move horizontally** and **jump**. Everything else (falling, colliding, being carried, dying)
-is a consequence the engine computes.
+Run right → time a jump → land → react to a hazard/enemy → grab a cog → light a relay → repeat →
+light the summit beacon. The only verbs are **move horizontally** and **jump**. Everything else
+(falling, colliding, being carried, bouncing, respawning, dying) is a consequence the engine
+computes.
+
+### Rewards and feedback
+
+- **Cogs** ping, flash and burst on pickup; the HUD counts them. **Every 10 cogs earn a spare
+  cell** (`cell.gained`, with an arpeggio and a burst). Collecting the last cog emits `cogs.all`.
+- **Relays** latch with a beacon chime, light up, keep a halo while lit and recharge spare cells
+  to at least three. Lighting a relay with every cog of its sector collected is a **perfect
+  sector** (`sector.perfect`).
+- **Stomp streaks**: a stomp within 150 ticks of the previous one extends the streak — DOUBLE,
+  TRIPLE, QUADRUPLE STOMP toasts, a rising three-note cue and a golden burst.
+- **The finish** lights the summit beacon with a fanfare, the engineer's victory frames and four
+  coloured bursts over the summit, and **ranks the run**: **S** = every cog and no spare cell spent;
+  **A** = at least 80% of the cogs and at most two cells spent; **B** = at least half the cogs;
+  **C** otherwise. The HUD shows cogs, cells spent, best streak and rank, and invites a rank-S retry.
+- The HUD's objective line names the current sector and what it demands; toasts announce every
+  milestone. Objective steps tick off each relay, the summit and "Recover all 34 brass cogs".
 
 ## Mechanics (design intent — implementers may tune)
 
@@ -39,68 +71,75 @@ World unit = 1 tile. `tileSize: 1`. Tick rate 60Hz, `dt = 1/60`.
 
 **Player** (`PlatformerController` tunables, mostly defaults):
 
-| Tunable           | Value        | Consequence                                               |
-| ----------------- | ------------ | --------------------------------------------------------- |
-| `moveSpeed`       | 8 u/s        | 0.133 u/tick; 46-tile level ≈ 328 ticks to completion     |
-| `jumpSpeed`       | 16 u/s       | apex ≈ 2.3 tiles, reached in ~16 ticks                    |
-| `gravity`         | 60 u/s²      | 1 u/s added downward per tick                             |
-| `maxFallSpeed`    | 30 u/s       | terminal velocity, caps pit-fall                          |
-| `coyoteTicks`     | 6            | jump still fires up to 6 ticks after leaving a ledge      |
-| `jumpBufferTicks` | 6            | a jump pressed up to 6 ticks before landing still fires   |
-| `TileCollider`    | half 0.4×0.5 | slightly narrower than a tile so corners forgive          |
-| `Health`          | 1 / 1        | one-hit death (`Health` is shared, from `@aegis/content`) |
+| Tunable           | Value         | Consequence                                                 |
+| ----------------- | ------------- | ----------------------------------------------------------- |
+| `moveSpeed`       | 8 u/s         | 0.133 u/tick                                                |
+| `jumpSpeed`       | 16 u/s        | apex ≈ 2.1 tiles, reached in ~16 ticks                      |
+| `gravity`         | 60 u/s²       | 1 u/s added downward per tick                               |
+| `maxFallSpeed`    | 30 u/s        | terminal velocity, caps pit-fall                            |
+| `coyoteTicks`     | 6             | jump still fires up to 6 ticks after leaving a ledge        |
+| `jumpBufferTicks` | 6             | a jump pressed up to 6 ticks before landing still fires     |
+| `TileCollider`    | half 0.39×0.5 | slightly narrower than a tile so corners forgive            |
+| `Health`          | 1 / 1         | one-hit contact (`Health` is shared, from `@aegis/content`) |
 
 Derived: a running jump stays airborne ~32 ticks and travels ~4.3 tiles horizontally, so a **3-tile
-pit is comfortably clearable and a 4-tile pit is at the ragged edge**. The level uses a 3-tile spike
-pit, a **7-tile lava gap** (too wide to jump — crossed only by riding the ferry), and a 2-tile
-coyote gap.
+pit is comfortably clearable and a 4-tile pit is at the ragged edge**; a jump clears a **+2 step**
+with a small window. The collider half-width is 0.39 rather than 0.4 for a measured reason — see
+_Implementation notes_ §6.
 
-**Enemy "critter"** — a game-owned `PatrolSystem` (deterministic, no RNG):
+**Beetles ("critters")** — a game-owned patrol system (deterministic, no RNG):
 
-- Its position at tick _t_ is a pure function of _t_: `patrolX(t)` is a **triangle wave** between
-  `minX = 15` and `maxX = 17` at 3 u/s (0.05 u/tick, period 80 ticks). It is not a physics body and
-  there is no contact test — it never collides with a wall and never "reverses on contact"; the
-  wave _is_ the turn-around, which is what makes it reproducible tick-for-tick and hashable.
-- **Stomp:** if the player's collider overlaps the critter while the player's `Velocity.dy < 0`
-  (descending) and the player's feet are above the critter's centre → `enemy.killed`, and the
-  player receives a small bounce (`dy = 10`).
-- **Gore:** any other overlap (side/below) → `damage.taken` then `player.died` the same tick.
-  Proven by the `coyote gap (lose): walk into the critter instead of stomping it` playthrough,
-  which is the winning script minus the stomp press: it must emit `player.died{cause:'critter'}`
-  and **no** `enemy.killed`.
+- A beetle's position at tick _t_ is a pure function of _t_: `patrolX(t)` is a **triangle wave**
+  between its `minX` and `maxX` at its speed. It is not a physics body; the wave _is_ the turn-around,
+  which is what makes it reproducible tick-for-tick and hashable.
+- **Stomp:** if the player's collider overlaps a beetle while the player's `Velocity.dy < 0`
+  (descending) and the player's feet are above the beetle's centre → `enemy.killed`, a small bounce
+  (`dy = 10`), and the stomp streak advances. The flattened beetle stops patrolling and stops
+  drawing 24 ticks later.
+- **Gore:** any other overlap (side/below) → `damage.taken` and a lethal hit (see _Relays, spare
+  cells and death_).
 
-**Moving platform ("the ferry")** — a kinematic solid entity provided and carried by the **mode**
-(see _Engine scope_ below):
+**Moving solids** — kinematic platforms provided and carried by the **mode** (see _Engine scope_):
+four horizontal rail ferries (the Sector 1 ferry, two in the Lava Works, a fast one on the Summit
+Run) and one vertical **lift** in the Lava Works. Every ferry is **non-bridging**: its lake is wider
+than its deck, so the player must board and be carried. The lift tops out half a tile below its
+cliff, so the player leaps off it rather than being shoved by a rising platform.
 
-- A 3-tile-wide solid entity that shuttles horizontally over a **7-tile lava gap** (cols 20–26) at
-  4 u/s. Its centre oscillates between x=21.5 (left dock) and x=26 (right dock); its period is a pure
-  function of tick count. **It is deliberately non-bridging:** 3 tiles < 7, so at no instant does it
-  span the gap. At the left dock it spans [20, 23] — flush with the plateau edge (x=20); at the right
-  dock it spans [24.5, 27.5] — overlapping the ledge edge (x=27). The player therefore **cannot walk
-  across**; they must board and be carried.
-- The player standing on it is **carried** — its horizontal delta is added to the rider by the mode's
-  collision resolution. Standing still while docked-then-crossing is the only way over the lava, which
-  is exactly what makes carry load-bearing (if it regressed, the rider would be left over the lava and
-  fall).
+**Spring pads** (game-owned) — a `Spring { power }` with a `Trigger` volume: a living player
+touching it while not rising is launched upward at `power` u/s (24 for most pads — about 4.8 tiles;
+28 for the pillar pad in the Spring Cliffs) and `spring.launched` is emitted. Coyote time is cleared
+on launch, so a spring cannot be chained into a mid-air jump.
 
-**Death** — the player carries `Health { current: 1, max: 1 }`; any lethal contact sets it to 0,
-emitting `player.died` (once) and ending the run. Lethal contacts are: a `hazard` `Trigger` volume
-(spikes/lava tiles), falling below `Transform.position.y < -4`, or being gored by the critter. One
-HP is the whole mechanic — a platformer death is instant.
+**Cogs** (game-owned) — `Cog { sector }` pickups collected when the living player's centre comes
+within 0.75 × 0.9 tiles; each emits `cog.collected`, is marked `taken` and stops drawing (its
+content `Sprite.visible` is cleared). Taken cogs and stomped beetles are never despawned: the dev
+host re-validates every presentation target by name when a page remounts mid-run, so a despawned
+named entity would fail a reload.
 
-**Goal** — a `Trigger` volume (from `@aegis/content`) on the flag entity: the player's collider
-enters it → `level.completed` (once).
+**Relays, spare cells and death** — the player has one hit point. Until the first relay is lit
+there is no respawn point, so any lethal contact is final: Sector 1 plays exactly like the original
+one-life course. Lighting a relay (`Relay { index, title, lit }` + a `Trigger`) records it as the
+respawn point and recharges spare cells to at least **3**; every **10 cogs** earn one more (up to 9).
+While a relay is lit and a cell remains, a lethal contact **spends the cell** instead: the player is
+put back on the relay at rest (`player.respawned`). With no cell left the contact is final
+(`player.died`). Lethal contacts are: a `hazard` `Trigger` volume (spikes/lava), falling below
+`Transform.position.y < -4`, or being gored by a beetle.
 
-> **Engine scope (per PM ruling):** the moving platform is **mode-owned**. `mode-platformer` must
-> support **kinematic solids** and carry a rider standing on one — being carried is core platformer
-> vocabulary (both reference games have it), so the game does not hand-roll a carry system. Shared
-> `Health` and the `Trigger`/volume component live in `@aegis/content`. This design assumes all
-> three.
+**Goal** — a `Trigger` volume on the summit beacon: the living player's collider enters it →
+`level.completed { tick, cogs, total, falls, rank }` (once).
+
+> **Engine scope (per PM ruling):** moving platforms are **mode-owned**. `mode-platformer` supports
+> **kinematic solids** and carries a rider standing on one — being carried is core platformer
+> vocabulary, so the game does not hand-roll a carry system. Shared `Health` and the
+> `Trigger`/volume component live in `@aegis/content`. Springs, cogs, relays and respawn are
+> game-owned systems over those shared pieces.
 
 ## Level layout
 
-Authored as an ADR-0003 tilemap (`levels/coyote-gap.tilemap.json`), 46×12, `tileSize: 1`. Row 0 is
-the top. Entities (player, critter, platform, flag) are placed in the scene file at world
+Authored as an ADR-0003 tilemap embedded in the scene (`resources["platformer.tilemap"]`, mirrored
+in `levels/coyote-gap.tilemap.json`), **319×16**, `tileSize: 1`. Row 0 is the top; the bottom row
+spans y ∈ [0, 1], so a tile in row _r_ has its top at y = 16 − r. Entities (player, beetles,
+ferries, lift, springs, cogs, relays, beacon, hazard volumes) are placed in the scene at world
 coordinates, not in the tilemap.
 
 Legend:
@@ -108,85 +147,74 @@ Legend:
 ```
 #  solid tile (ground / wall)         .  empty (air)
 ^  spikes (hazard tile: death)        ~  lava surface (hazard tile: death)
-P  player spawn (scene entity)        C  critter patrol lane (scene entity)
-M  moving-platform track (scene)      G  goal flag (scene entity)
 ```
 
-Collision layer (the only layer the sim reads; `^`/`~` carry `data.hazard: true`):
+Sector 1 is the original course, unchanged in world coordinates (the four new rows sit above it).
+Its collision rows 4–15, columns 0–45:
 
 ```
-row  0 | .............................................#
-row  1 | .............................................#
-row  2 | .............................................#
-row  3 | .............................................#
-row  4 | .............................................#
-row  5 | .............................................#
-row  6 | ..........................................####
-row  7 | #######...##########.......##########..#######
-row  8 | #######...##########.......##########..#######
-row  9 | #######...##########.......##########..#######
-row 10 | #######^^^##########~~~~~~~##########..#######
-row 11 | #######^^^##########.......##########..#######
+row  4 | ..............................................
+  …    | (rows 5–9 empty)
+row 10 | ..........................................####
+row 11 | #######...##########.......##########..#######
+row 12 | #######...##########.......##########..#######
+row 13 | #######...##########.......##########..#######
+row 14 | #######^^^##########~~~~~~~##########..#######
+row 15 | #######^^^##########.......##########..#######
          0         1         2         3         4
          0123456789012345678901234567890123456789012345
 ```
 
-> This is the collision layer verbatim from `levels/coyote-gap.tilemap.json` (regenerated; the tuned
-> geometry replaced the design-intent sketch — see _Implementation notes_). Entities are not in the
-> tilemap; they sit in the scene at world coordinates: **player** x≈2.5, **critter** patrols x15–17
-> on the plateau, **ferry** shuttles centre x21.5–26 over the 7-tile lava gap, **goal** trigger
-> centred at x43.5 on the pillar.
+The original wall column at x=45 is gone: the pillar now drops back to the Sector 2 runway.
 
-Read left-to-right, the level is six beats, each proving one thing:
+Read left-to-right, Sector 1 is six beats, each proving one thing:
 
-1. **cols 0–6 — flat start.** Player rests on ground (top row 7, surface y=5). Proves gravity settles
-   a body to grounded and horizontal run works.
-2. **cols 7–9 — the spike pit.** A 3-tile gap floored with `^^^` spikes (rows 10–11). Player must
-   jump it; falling in = hazard death. Proves jump + landing on a raised solid + hazard death.
-3. **cols 10–19 — the critter plateau.** The critter patrols x15–17 on the plateau. Player must
-   stomp it (land from above) to pass; the stomp bounce drops back onto the same plateau. Proves
-   deterministic AI + stomp-vs-gore discrimination (`Velocity.dy` sign + relative position).
-4. **cols 20–26 — the lava gap + ferry.** A 7-tile pit floored with `~~~~~~~` lava (row 10) — too wide
-   to jump. The 3-tile kinematic ferry is non-bridging, so the player runs to the plateau lip, **stops
-   on solid ground**, waits for the ferry to dock left, steps aboard (`platform.boarded`), then
-   **stands still and is carried** across the lava, stepping off at the right dock onto the ledge.
-   Proves collision against **non-static geometry** and load-bearing rider carry.
-5. **cols 27–36 — the coyote ledge.** Player runs off the right edge of the ledge (x=37) and must
-   press Jump _just after_ leaving it; the 6-tick coyote window makes the late press valid. Proves
-   coyote time is actually implemented (without it the jump is eaten and the player dies in the gap).
-6. **cols 37–45 — the coyote gap + goal.** A 2-tile gap (cols 37–38), a landing platform (cols 39–41,
-   surface y=5), then a +1 goal pillar (cols 42–45, surface y=6 — row 6 is solid at 42–45, so the
-   pillar top is 4 tiles wide) capped by the wall column at col 45. Player coyote-jumps the gap,
-   then buffers a jump before touchdown to mount the pillar and enter the goal trigger (centred at
-   x=43.5). Proves jump-buffering and goal detection. The gap has **no hazard volume under it** —
-   falling in drops the player out of the world, which is the `fell` death cause.
+1. **cols 0–6 — flat start.** Player rests on ground (surface y=5). Proves gravity settles a body
+   to grounded and horizontal run works.
+2. **cols 7–9 — the spike pit.** A 3-tile gap floored with spikes. Player must jump it (through a
+   cog); falling in = hazard death. Proves jump + landing + hazard death.
+3. **cols 10–19 — the beetle plateau.** The beetle patrols x15–17. Player must stomp it. Proves
+   deterministic AI + stomp-vs-gore discrimination.
+4. **cols 20–26 — the lava gap + ferry.** Too wide to jump; the non-bridging ferry docks left, the
+   player steps aboard, **stands still and is carried** across. Proves load-bearing rider carry.
+5. **cols 27–36 — the coyote ledge.** Player runs off the ledge at x=37 and presses Jump _just
+   after_ leaving it. Proves coyote time.
+6. **cols 37–45 — the coyote gap + Relay 1.** A 2-tile void gap, a landing, then a +1 pillar
+   (cols 42–45, surface y=6) carrying **Relay 1** (the original goal flag, at x=43.5). The player
+   buffers a jump before touchdown to mount it. Proves jump-buffering and trigger detection.
+
+The remaining sectors (see the table in _Concept and fantasy_) are built from the same pieces:
+terraces at +2, 3-tile spike pits, 11-tile lava lakes crossed by ferries, a spike shaft under the
+lift, floating one-tile gantries and slabs over lava or spikes, and the summit at surface y=14
+closed by a full-height wall at x=318. Every pit's hazard volume reaches up to its lower rim, so a
+player standing on either rim is safe and anyone who drops below it is not.
 
 ## Win and lose conditions
 
 - **Win:** exactly one `level.completed` event AND no `player.died` event.
-- **Lose:** any `player.died` event (fell in a pit, hit spikes/lava, or gored by the critter), or
+- **Lose:** a `player.died` event — a lethal contact with no relay lit or no spare cell left — or
   the run ends without `level.completed`.
 
 Both are machine-checkable purely from the event log; no pixel inspection.
 
-**All four lose paths are shipped as playthroughs**, not just described. `src/coyote-gap.gametest.ts`
-exports four more `defineGameTest`s alongside the winning one:
+**Every lose path is shipped as a playthrough**, not just described. `src/coyote-gap.gametest.ts`
+exports them alongside the rank-S traverse and the original Sector 1 route:
 
-| Playthrough              | Script                              | Asserts                                                                                   |
-| ------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------- |
-| `spikePitDeathTest`      | no jump at all                      | `player.died{cause:'hazard'}` ×1 at t43, **in the pit** (x 7–10, y < 5)                   |
-| `critterGoreTest`        | winning script − `@74`              | `player.died{cause:'critter'}` ×1 at t91, **grounded with dy = 0**, **no** `enemy.killed` |
-| `fellOutOfWorldTest`     | winning script − both late jumps    | `player.died{cause:'fell'}` ×1 at t319, below y = −4 at terminal velocity                 |
-| `corpseCannotFinishTest` | winning script − `@74`, run to t400 | the corpse is driven all the way to the flag and `level.completed` **never fires**        |
+| Playthrough              | Script                                     | Asserts                                                                                      |
+| ------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `spikePitDeathTest`      | no jump at all                             | `player.died{cause:'hazard'}` ×1 at t43, **in the pit** (x 7–10, y < 5)                      |
+| `critterGoreTest`        | Sector 1 script − `@74`                    | `player.died{cause:'critter'}` ×1 at t91, **grounded with dy = 0**, **no** `enemy.killed`    |
+| `fellOutOfWorldTest`     | Sector 1 script − both late jumps          | `player.died{cause:'fell'}` ×1 at t319, below y = −4 at terminal velocity                    |
+| `corpseCannotFinishTest` | Sector 1 script − `@74`, run to t400       | the corpse is driven past Relay 1 and **no relay lights**                                    |
+| `outOfCellsTest`         | Sector 1 script, then run back off Relay 1 | three falls respawn on Relay 1 spending cells 2 → 1 → 0; the fourth is `player.died` at t609 |
 
-The first three pin _where and how_ the death happened, not merely that one did. The gore run's
-`grounded && dy === 0` is the gore branch's own input condition asserted directly: `game.stompgore`
-takes the stomp branch only when `Velocity.dy < 0` and the feet clear the critter's centre, so a
-collapsed discriminator is caught from the losing side as well as the winning one.
+The first three pin _where and how_ the death happened, not merely that one did, and none of them
+lights a relay, so they still prove the original one-life rules. `outOfCellsTest` is the only run
+that proves respawn and the lose condition past the first relay: without it a respawn that never
+happened, or one that never ran out, would leave the win route green.
 
 Without them `eventNotEmitted('player.died')` in the winning run is vacuous: it passes even with
-the death emitter deleted, because nothing in the suite ever emits one. (Verified by mutation: the
-three deaths and the emitter itself are each independently killable, and each kills a test.)
+the death emitter deleted, because nothing in the suite ever emits one.
 
 ### A dead player keeps participating — what is fixed and what is reported
 
@@ -202,15 +230,18 @@ that could still touch it, and a check aimed at one facet goes green on all the 
 | `platformer.integrate` | mode  | ✗              | moves and lands (`player.landed`)                                                          |
 | `platformer.camera`    | mode  | ✗              | is followed (harmless, arguably correct)                                                   |
 | `game.stompgore`       | game  | ✓              | —                                                                                          |
+| `game.spring`          | game  | ✓              | —                                                                                          |
 | `game.hazard`          | game  | ✓              | —                                                                                          |
+| `game.cogs`            | game  | ✓              | —                                                                                          |
+| `game.relay`           | game  | ✓              | — a corpse lights no relay                                                                 |
 | `game.goal`            | game  | ✓ **(fixed)**  | — it used to **finish the level**                                                          |
-| `game.patrol`          | game  | ✗              | a dead _critter_ keeps sliding along its wave (see below)                                  |
+| `game.patrol`          | game  | ✓ **(fixed)**  | — a stomped _critter_ now lies flattened, then stops drawing                               |
 
-The game owned exactly one facet and it was the one with the worst consequence: driven along the
-winning route, a corpse emitted `player.died` at t91 **and** `level.completed` at t328 — the
-documented win and lose conditions true in the same run. `game.goal` now carries `none: [Dead]` and
-`corpseCannotFinishTest` pins it. The game cannot stop the mode moving the corpse; it can refuse to
-call it a win.
+The game owned the facets with the worst consequences: driven along the original winning route, a
+corpse emitted `player.died` at t91 **and** `level.completed` at t328 — the documented win and lose
+conditions true in the same run. `game.goal` and `game.relay` carry `none: [Dead]`, and
+`corpseCannotFinishTest` pins it on Relay 1, which sits where that goal flag was. The game cannot
+stop the mode moving the corpse; it can refuse to count anything it does.
 
 **Recommended for the mode (reported to the PM, not changed here):** `none: [Dead]` on the _intake_
 system, plus a `Dead` check in `gravity` before a buffered jump fires. Gravity's _integration_ must
@@ -233,167 +264,117 @@ single-tick check passes on a body that merely happens to be momentarily station
 })
 ```
 
-**Not changed, deliberately:** `game.patrol` drives the critter's corpse too, so a stomped critter
-keeps sliding along its triangle wave. Unlike the goal that has no correctness consequence — and
-unlike the goal, fixing it **moves the winning run's golden hash and trajectory digest**, because
-the critter dies at t103 in the acceptance run. Flagged for the PM rather than changed unilaterally.
+**Changed with the traverse:** `game.patrol` used to drive a stomped critter's corpse along its
+triangle wave. With nine beetles that read as a flattened sprite sliding about, so a stomp now adds
+`Squashed { until }`: the patrol skips it, the renderer shows its flattened frame, and `game.squash`
+hides its `Sprite` 24 ticks later. This moved the Sector 1 goldens (re-pinned deliberately) and the
+critter-wave assertion now samples ticks before the stomp.
 
 ## Events emitted
 
-| Event              | Payload                                   | Emitted by | When                                           |
-| ------------------ | ----------------------------------------- | ---------- | ---------------------------------------------- |
-| `player.jumped`    | `{ tick, fromGround: boolean }`           | mode       | a jump actually launches (incl. coyote/buffer) |
-| `player.landed`    | `{ tick }`                                | mode       | body transitions airborne → grounded           |
-| `platform.boarded` | `{ name }`                                | mode       | player begins riding the ferry (carry begins)  |
-| `enemy.killed`     | `{ name, tick }`                          | game       | player stomps the critter                      |
-| `damage.taken`     | `{ amount, source: 'critter'\|'hazard' }` | game       | player is gored / touches hazard               |
-| `player.died`      | `{ cause, tick }`                         | game       | death, emitted once                            |
-| `level.completed`  | `{ tick }`                                | game       | player reaches the flag, emitted once          |
+| Event              | Payload                                   | Emitted by | When                                                  |
+| ------------------ | ----------------------------------------- | ---------- | ----------------------------------------------------- |
+| `player.jumped`    | `{ tick, fromGround: boolean }`           | mode       | a jump actually launches (incl. coyote/buffer)        |
+| `player.landed`    | `{ tick }`                                | mode       | body transitions airborne → grounded                  |
+| `platform.boarded` | `{ name }`                                | mode       | player begins riding a ferry or the lift              |
+| `enemy.killed`     | `{ name, tick }`                          | game       | player stomps a beetle                                |
+| `stomp.streak`     | `{ streak, tick }`                        | game       | a stomp lands within 150 ticks of the previous one    |
+| `spring.launched`  | `{ name, tick }`                          | game       | a spring pad launches the player                      |
+| `cog.collected`    | `{ name, cogs, total, tick }`             | game       | a cog is picked up                                    |
+| `cell.gained`      | `{ cells, tick }`                         | game       | every 10th cog earns a spare cell                     |
+| `cogs.all`         | `{ total, tick }`                         | game       | the last cog of the level is picked up                |
+| `relay.lit`        | `{ relay, title, cells, tick }`           | game       | the living player lights a relay                      |
+| `sector.N.cleared` | `{ tick }`                                | game       | relay N lit (one event type per relay, for HUD steps) |
+| `sector.perfect`   | `{ sector, tick }`                        | game       | a relay lit with every cog of its sector collected    |
+| `damage.taken`     | `{ amount, source: 'critter'\|'hazard' }` | game       | player is gored / touches a hazard                    |
+| `player.respawned` | `{ cause, cells, relay, tick }`           | game       | a spare cell absorbs a lethal hit                     |
+| `player.died`      | `{ cause, tick }`                         | game       | a lethal hit with no relay lit or no cell left, once  |
+| `level.completed`  | `{ tick, cogs, total, falls, rank }`      | game       | player reaches the summit beacon, emitted once        |
 
 `platform.boarded`, `player.jumped` and `player.landed` are **mode**-emitted mechanical facts (the
-engine reports what physically happened); the game systems emit the fiction (`enemy.killed`,
-`player.died`, `level.completed`). This is the two-altitude event model from the working agreement:
-the mode never emits game fiction, and the game never re-emits a mechanical fact.
+engine reports what physically happened); the game systems emit the fiction. This is the
+two-altitude event model from the working agreement: the mode never emits game fiction, and the
+game never re-emits a mechanical fact.
 
 ## The scripted playthrough
 
-`play/coyote-gap.input` (ADR-0004 DSL). These are the **tuned** frames, verified against the real
-physics by the acceptance test. Total ≈ **328 ticks to completion (~5.5 s sim time)**, resting on the
-goal pillar by ~t349.
+`play/coyote-gap.input` (ADR-0004 DSL) is the **rank-S** run — every cog, every beetle stomped, no
+spare cell spent — tuned against the real physics and mirrored by the default game test. It lights
+the relays at t328, t886, t1700 and t2294, collects the last cog at t2777 and lights the summit
+beacon at **t2794 (~46.6 s sim time)**. Its first 400 ticks are the original Sector 1 script,
+beat for beat:
 
 ```text
-press Jump @28          # beat 2: clear the spike pit onto the plateau
-press Jump @74          # beat 3: stomp the critter from above -> enemy.killed + bounce
-
-hold Right 0..126       # beats 1-3: run to the lip of the lava gap, then STOP on solid ground
-hold Right 138..152     # beat 4a: the ferry has docked left -> step aboard (platform.boarded)
-                        # beat 4b: ticks 152..189 Right is UN-HELD -- we stand still and the
-                        #          ferry carries us across the lava (x rises with no input)
-hold Right 190..400     # beat 4c: ferry reaches the right dock -> walk off onto the ledge, then
-                        #          keep running toward the coyote gap
-press Jump @288         # beat 5: coyote jump, pressed a few ticks after running off the ledge
-press Jump @317         # beat 6: buffered jump, pressed before touchdown to mount the pillar
+hold Right 0..126       # run to the lip of the lava gap, then STOP on solid ground
+press Jump @28          # clear the spike pit (cog over the pit)
+press Jump @74          # stomp the beetle from above -> enemy.killed + bounce
+hold Right 138..152     # the ferry has docked left -> step aboard (platform.boarded)
+                        # ticks 152..189 Right is UN-HELD: the ferry carries us over the lava
+hold Right 190..656     # walk off onto the ledge and keep running
+press Jump @288         # coyote jump, pressed a few ticks after running off the ledge
+press Jump @317         # buffered jump onto the pillar -> Relay 1 lights (t328)
 ```
 
-Notes for the implementer:
+The rest of the script follows the same discipline, sector by sector, with comments in the file:
 
-- **The gap in the Right hold is the whole point of beat 4.** The ferry is non-bridging, so a
-  continuous "hold Right" would walk the player off its front edge into the lava (the player moves
-  0.133 u/tick _relative to_ the 0.067 u/tick ferry). Instead the player stops on the plateau lip,
-  boards when the ferry docks left, then **releases Right (ticks 152–189) and is carried** across
-  purely by the moving solid, re-holding only to step off at the right dock. If carry regressed, the
-  ferry would slide out from under the stationary player and `player.died` (cause `fell`) would fire.
-- The two "timing proof" presses are deliberate: `@288` fires _after_ the player has left the ledge
-  (proves coyote — telemetry shows `fromGround:false`), `@317` is buffered _before_ the landing
-  contact at t320 and fires on touchdown at t321 (proves jump buffer — telemetry shows the buffer
-  latch then a `fromGround:true` jump one tick later). If either window regresses, the corresponding
-  jump is eaten and the run ends in `player.died`, so the test fails loudly.
-- If tuned tick numbers drift, keep the _semantics_ (stomp from above, board + stand still + ride the
-  ferry across, late-jump the ledge, buffer onto the pillar) — those are what the assertions check.
+- **Gaps in the Right hold are authored beats.** Every ferry and the lift is ridden standing still;
+  two beetles (4 and 9) are stomped with a _vertical_ hop as they walk underneath, and one more (8)
+  by waiting at its turn-around point.
+- **The high lava cog** over ferry 3 is taken with a speed-matched hop: holding Right for half the
+  airtime keeps pace with a 4 u/s ferry, so the player lands back on the deck.
+- **Ledges are left with a jump, not a walk-off,** where a walk-off would cost time — the route is
+  tight but every jump has a window of several ticks (measured while tuning).
+- If tuned tick numbers drift, keep the _semantics_ (stomp from above, board + stand still + ride,
+  late-jump the ledge, buffer onto the pillar, spring, hop on the beetle) — those are what the
+  assertions check.
 
 ## The gameplay assertions
 
 > **The composed plugin is the pattern.** A game composes the mode plugin into its own plugin —
 > `coyoteGapPlugin` = mode systems + `@aegis/content`'s `healthSystem` + the game systems — and runs
-> that. This is the blessed engine-wide pattern (PM ruling): `ModePlugin` stays the single seam
-> through which systems enter the schedule, so there is exactly one way for a game to add behaviour.
-> The bare `platformerPlugin` alone cannot emit the game-semantic events (`enemy.killed`,
-> `player.died`, `level.completed`) — those are game systems. The block below is the **actual**
-> authoritative test; it lives at `games/platformer/src/coyote-gap.gametest.ts` (which defines it,
-> along with the three lose playthroughs) and `games/platformer/test/coyote-gap.test.ts` (which
-> drives them under vitest).
+> that. `ModePlugin` stays the single seam through which systems enter the schedule, so there is
+> exactly one way for a game to add behaviour. The authoritative specs live in
+> `games/platformer/src/coyote-gap.gametest.ts`; `games/platformer/test/coyote-gap.test.ts` drives
+> them under vitest.
+
+**The default export — the rank-S traverse** (2,900 ticks, `captureHistory: false`) asserts, by
+name: exactly one `level.completed`, no `player.died` and no `player.respawned`; all four relays lit
+in order on their tuned ticks; four `sector.perfect`; 34 `cog.collected` and one `cogs.all`; three
+`cell.gained`; all nine beetles stomped (none gored) with streaks `2,3,2`; four springs; every
+ferry and the lift boarded; no cog or beetle left in the world; the run ending on the summit; the
+`level.completed` payload `{ tick: 2794, cogs: 34, total: 34, falls: 0, rank: 'S' }`; and the
+`GOLDEN_HASH` and `GOLDEN_TRAJECTORY` pins.
+
+**`sectorOneTest` — the original course** (400 ticks, `captureHistory: true`) keeps the original
+proof intact, re-pointed from the old goal to Relay 1:
 
 ```ts
-import { defineGameTest, expectSim } from '@aegis/harness';
-import { coyoteGapPlugin } from 'games/platformer'; // composed: mode + content + game systems
-import { Transform } from '@aegis/core';
-import { BodyState } from '@aegis/mode-platformer';
-
-/** Golden state hash of the completing run, derived from a green run and pinned as a literal. */
-export const GOLDEN_HASH = 'd813e4e19db7444d';
-
-export default defineGameTest({
-  name: 'coyote gap: stomp, ferry across the lava, coyote-jump, buffer onto the flag',
-  scene: 'games/platformer/levels/coyote-gap.scene.json',
-  options: { plugin: coyoteGapPlugin, captureHistory: true },
-  ticks: 400,
-  seed: 'poc-platformer',
-  input: `
-    hold Right 0..126
-    press Jump @28
-    press Jump @74
-    hold Right 138..152
-    hold Right 190..400
-    press Jump @288
-    press Jump @317
-  `,
-  expect(result) {
-    expectSim(result)
-      .eventEmitted('level.completed', 1) // finished, exactly once
-      .eventNotEmitted('player.died') // survived the whole run
-      .eventEmitted('enemy.killed', 1) // the critter was actually stomped
-      .eventEmitted('platform.boarded', 1) // the ferry actually carried us
-      .entityExists({ has: ['Player'] })
-      .holds(
-        'player ended on/past the goal pillar',
-        (r) =>
-          r
-            .query({ has: ['Player', 'Transform'] })
-            .one()
-            .get(Transform).position.x >= 36,
-      )
-      .holds(
-        'carried by the ferry while standing still (x advances with Right un-held, ticks 152–189)',
-        (r) => {
-          const sample = (tick) => {
-            const v = r
-              .at(tick)
-              .query({ has: ['Player', 'Transform'] })
-              .one();
-            return { x: v.get(Transform).position.x, carriedBy: v.get(BodyState).carriedBy };
-          };
-          const before = sample(158);
-          const after = sample(186);
-          // On a moving solid (carriedBy != -1) with no input, only the carry can move x.
-          return before.carriedBy !== -1 && after.carriedBy !== -1 && after.x > before.x;
-        },
-      )
-      .hashEquals(GOLDEN_HASH); // cross-commit golden-master pin — a literal, never result.hash
-
-    // Whole-timeline invariants (require captureHistory):
-    result.assertInvariant(
-      'never fell out of the world',
-      (w) =>
-        w
-          .query({ has: ['Player', 'Transform'] })
-          .one()
-          .get(Transform).position.y > -4,
-    );
-    result.assertInvariant(
-      'never tunnelled above the ceiling plane',
-      (w) =>
-        w
-          .query({ has: ['Player', 'Transform'] })
-          .one()
-          .get(Transform).position.y <= 12,
-    );
-  },
-});
+expectSim(result)
+  .eventEmitted('relay.lit', 1) // Relay 1 lit, exactly once
+  .eventEmitted('sector.1.cleared', 1)
+  .eventEmitted('sector.perfect', 1) // all six Sector 1 cogs were on this route
+  .eventNotEmitted('level.completed') // the summit is still four sectors away
+  .eventNotEmitted('player.died')
+  .eventEmitted('enemy.killed', 1)
+  .eventEmitted('platform.boarded', 1)
+  .holds('Relay 1 was lit on the tick the original level used to complete (t328)', (r) => …)
+  .holds('carried by the ferry while standing still (x advances with Right un-held, ticks 152–189)', (r) => …)
+  .hashEquals(SECTOR_ONE_GOLDEN_HASH);
 ```
+
+plus the whole-timeline invariants (`y > -4`, `y <= 16`) and the trajectory pins below.
 
 The `carried by the ferry` assertion is the load-bearing carry proof: it samples two ticks inside the
 un-held window and requires the player's x to advance with no horizontal input, so it can only pass if
-the moving solid carried the rider. The first invariant is the load-bearing physics check: if
+the moving solid carried the rider. The `y > -4` invariant is the load-bearing physics check: if
 collision or gravity regresses so the player clips through a platform or the pit floor, `position.y`
-dips below `-4` on some tick and the invariant fails _at that tick_, pointing the implementer at
-exactly when the physics broke.
+dips below `-4` on some tick and the invariant fails _at that tick_.
 
-### The trajectory pins (added after the mode-capability audit)
+### The trajectory pins
 
-Everything above describes where the run **ends**, and this run ends at rest: parked on the goal
-pillar, velocity zero, orders resolved. A final-state hash is therefore nearly blind to _dynamics_ —
-a regression whose route differs but whose resting state converges sails straight through it. So the
-game test also pins the shape of the run:
+A final-state hash is nearly blind to _dynamics_ — a regression whose route differs but whose
+resting state converges sails straight through it. So the Sector 1 test also pins the shape of the
+run:
 
 ```ts
 expectSim(result)
@@ -402,83 +383,65 @@ expectSim(result)
   // Jump buffering is real: the t317 press produced no jump that tick, the player landed at
   // t320, and the buffered jump fired from the ground at t321.
   .holds('the buffered press at t317 was held and fired on the landing tick', (r) => …)
-  // Four mid-run beat waypoints (t60 plateau, t126 lava lip, t186 mid-ferry, t300 airborne
-  // over the coyote gap) — these are what a human reads when the digest moves.
+  // Four mid-run beat waypoints (t60 plateau, t126 lava lip, t186 mid-ferry, t300 airborne).
   .holds('the run hit its four beat waypoints', (r) => …)
-  // The critter's patrol wave, as literal sampled positions: freeze the patrol and this says
-  // "the critter stopped walking its wave", not "a hash moved".
-  .holds('the critter walked its triangle wave (x = 16.7 @t126, 15.75 @t145, …)', (r) => …)
+  // The beetle's patrol wave, as literal sampled positions before the stomp.
+  .holds('the critter walked its triangle wave before the stomp (x = 15.8 @t16, …)', (r) => …)
+  // The stomped beetle lies flattened, then stops drawing at t127.
+  .holds('the stomped critter lay flattened, then stopped drawing at t127', (r) => …)
   // …and a golden digest of every tick's hash, which nothing can slip past.
   .holds('the per-tick hash timeline matches the golden trajectory', (r) =>
-    trajectoryDigest(r.tickHashes) === GOLDEN_TRAJECTORY);
+    trajectoryDigest(r.tickHashes) === SECTOR_ONE_GOLDEN_TRAJECTORY);
 ```
 
 `trajectoryDigest` is `hashString(tickHashes.join('|'))` — core's frozen FNV-1a over the per-tick
-hashes the harness already records, so the digest is exactly as portable and as deterministic as the
-hashes it summarises. `tickHashes` were previously only compared run-to-run, which proves
-determinism but adds zero regression detection; pinning them against a stored golden is what turns
-them into a trajectory test.
+hashes the harness already records. The traverse pins its own `GOLDEN_TRAJECTORY` the same way.
 
-The named assertions come **first** in the chain deliberately. The digest is the safety net, but a
-broken run should say _what_ broke ("the critter stopped walking its wave") rather than "a hash
+The named assertions come **first** in each chain deliberately. The digest is the safety net, but a
+broken run should say _what_ broke ("beetle 7 was gored instead of stomped") rather than "a hash
 moved" — which is the least actionable diagnostic the engine can produce (CHARTER principle 8).
 
 ## What this game proves about the engine
 
-| Game element                      | Engine capability exercised                                                        |
-| --------------------------------- | ---------------------------------------------------------------------------------- |
-| Flat start settles to grounded    | Gravity integration + resting contact against static tiles                         |
-| Jumping the spike step            | Jump launch, upward integration, landing on a raised solid                         |
-| Spike / lava trench death         | `hazard` `Trigger` volumes (`@aegis/content`) + positional death (`y < -4`)        |
-| Critter patrol                    | Deterministic, RNG-free AI as a pure function of tick                              |
-| Stomp vs gore                     | `Velocity.dy` sign + relative position → branching game event                      |
-| Moving platform crossing          | **Mode-owned kinematic-solid collision + rider carry**                             |
-| Coyote-ledge jump                 | `coyoteTicks` grace window after leaving ground                                    |
-| Goal pillar mount                 | `jumpBufferTicks` buffered-press window + `Trigger` goal volume (`@aegis/content`) |
-| Reaching the flag                 | Event emission + one-shot latching (`level.completed` exactly once)                |
-| `hashEquals` + repeated run       | Byte-identical determinism (ADR-0001)                                              |
-| `GOLDEN_TRAJECTORY` digest        | The whole per-tick timeline, not just the resting state it converges on            |
-| `assertInvariant` on `position.y` | Whole-timeline safety property, not just final state                               |
-| The three lose playthroughs       | Hazard death, positional death, and the gore branch — each proven by a failing run |
-
-Each row is backed by a mutation that turns it red. The ones that were **not** load-bearing before
-the audit are: hazard death, fall-out-of-world death, stomp-vs-gore, the `player.died` emitter
-itself, the coyote window, the buffer window, and the critter patrol.
+| Game element                      | Engine capability exercised                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------- |
+| Flat start settles to grounded    | Gravity integration + resting contact against static tiles                      |
+| Jumping pits and +2 terraces      | Jump launch, upward integration, landing on a raised solid                      |
+| Spike / lava death                | `hazard` `Trigger` volumes (`@aegis/content`) + positional death (`y < -4`)     |
+| Nine beetle patrols               | Deterministic, RNG-free AI as a pure function of tick                           |
+| Stomp vs gore, stomp streaks      | `Velocity.dy` sign + relative position → branching game events                  |
+| Four ferries and a lift           | **Mode-owned kinematic-solid collision + rider carry**, on both axes            |
+| Spring pads                       | Game systems writing mode `Velocity`/`BodyState` after integration              |
+| Coyote-ledge jump                 | `coyoteTicks` grace window after leaving ground                                 |
+| Relay 1 pillar mount              | `jumpBufferTicks` buffered-press window + `Trigger` volume                      |
+| Relays, spare cells, respawn      | Game-owned checkpoint state, deterministic teleport + body reset                |
+| Cogs                              | Pickups that persist as named entities; content `Sprite.visible` hides them     |
+| Reaching the summit               | Event emission + one-shot latching (`level.completed` exactly once)             |
+| HUD ledger                        | Presentation `hud.bindings` read game component strings; no gameplay reads them |
+| `hashEquals` + repeated run       | Byte-identical determinism (ADR-0001)                                           |
+| Golden trajectory digests         | The whole per-tick timeline, not just the resting state it converges on         |
+| `assertInvariant` on `position.y` | Whole-timeline safety property, not just final state                            |
+| The lose playthroughs             | Hazard death, positional death, gore, corpse, and running out of spare cells    |
 
 ## Implementation notes (platformer slice, as built)
 
-The mode and game are implemented and green. These are the reality-vs-design-intent notes the PM
-asked for; numbers reflect the merged code, not the original sketch above.
-
 1. **Composed `coyoteGapPlugin` is the pattern (PM-blessed), not a workaround.** A game composes the
    mode plugin into its own plugin — mode systems + `@aegis/content`'s `healthSystem` + the game
-   systems — and runs that. `ModePlugin` is the single seam through which systems enter the schedule
-   (`RunOptions` deliberately has no separate systems hook, which would create two injection paths
-   with ambiguous ordering), so this is the one and only way a game adds behaviour. The doc's original
-   `plugin: platformerPlugin` was shorthand from before the pattern existed; the block above is the
-   real thing. **No frozen contract was edited.**
+   systems — and runs that. `ModePlugin` is the single seam through which systems enter the schedule.
 
-2. **`platform.boarded` is emitted by the _mode_.** Rider carry is mode-owned (per ruling), so the
-   boarding fact originates where the carry happens — a mechanical fact at the engine altitude. The
-   events table lists it under "mode"; the game does not re-emit it (that would collapse the
-   two-altitude model).
+2. **`platform.boarded` is emitted by the _mode_.** Rider carry is mode-owned, so the boarding fact
+   originates where the carry happens. The game does not re-emit it.
 
-3. **The lava ferry is a true, non-bridging ferry.** The gap is **7 tiles** (cols 20–26) and the
-   3-tile ferry can never span it, so the player cannot walk across — an earlier always-bridging
-   shuttle was replaced because a bridge makes carry non-load-bearing (you could just walk over it and
-   the PoC would stop testing carry). The script boards at the left dock, **releases Right for ticks
-   152–189** so the rider stands still and is carried by the moving solid, and re-holds only to step
-   off at the right dock. This uses the input DSL exactly as designed: a half-open `hold Right a..b`
-   leaves Right un-held in the gap between two holds. The `carried by the ferry` assertion + the
-   `y > -4` invariant + `eventNotEmitted('player.died')` together fail loudly if carry ever regresses:
-   a stationary rider would be left over the lava and fall.
+3. **Every ferry is non-bridging.** A bridge makes carry non-load-bearing (you could just walk over
+   it). Each lake is wider than its deck, so the player must board, stand still and be carried.
 
-4. **Two golden literals, pinning two different things.** The spec block above used to end
+4. **Golden literals, pinning two different things per run.** The spec used to end
    `.hashEquals(result.hash)` — copied from `docs/architecture.md` §7 — which compares the result
-   to its own hash and therefore always passes. It now pins `GOLDEN_HASH`
-   (`d813e4e19db7444d`) and `GOLDEN_TRAJECTORY` (`79d373c4785825ca`), both exported from
-   `games/platformer/src/coyote-gap.gametest.ts`, and ESLint rejects the self-referential form
-   (`no-restricted-syntax`).
+   to its own hash and therefore always passes. The traverse now pins `GOLDEN_HASH`
+   (`dbbfb891e25ce957`) and `GOLDEN_TRAJECTORY` (`05ad0b7409823885`); the Sector 1 route pins
+   `SECTOR_ONE_GOLDEN_HASH` (`4c38efbd3634bd75`) and `SECTOR_ONE_GOLDEN_TRAJECTORY`
+   (`b56521645cf2bde4`). All four are exported from `games/platformer/src/coyote-gap.gametest.ts`,
+   and ESLint rejects the self-referential form (`no-restricted-syntax`).
 
    Be precise about what each one buys, because they are not interchangeable and neither is
    redundant:
@@ -514,9 +477,28 @@ asked for; numbers reflect the merged code, not the original sketch above.
    parked in `test/` never reaches `dist`, so vitest finds it but **`aegis test` cannot**. Put the
    `defineGameTest` in `src/` and its vitest runner in `test/`.
 
-Tuned geometry/timing vs the design sketch: level rebuilt to the column layout in _Level layout_
-above (flat 0–6, spike pit 7–9, plateau 10–19, **lava gap 20–26**, ledge 27–36, coyote gap 37–38,
-landing 39–41, +1 pillar 42–45); critter patrols x15–17 (so the stomp lands mid-plateau and
-the bounce stays on it); the ferry runs at 4 u/s so the rider can board, be carried, and step off
-within one crossing; jump apex measured ≈ 2.3 tiles; playthrough presses retuned to @28/@74 (pit,
-stomp) and @288/@317 (coyote, buffer), with the ferry expressed as gapped `hold Right` windows.
+6. **The player's collider is 0.39 wide, not 0.4 — a measured workaround for a mode bug.**
+   `resolveX` in `packages/mode-platformer/src/level.ts` skips a box _behind_ the mover only when
+   `sb.right <= cx - hw` holds exactly. When the player's trailing edge sits on an integer x and the
+   player has dropped a fraction below the ledge top (the first tick of walking off a ledge), float
+   error makes that comparison false and the ledge box is treated as a blocker ahead: the player is
+   shoved back `1 + 2·hw` tiles onto the ledge. It never happened on the original 46-tile course,
+   whose positions stay on a half-integer lattice, but any wall contact (`x = wall − hw`) moves the
+   player onto a lattice where the trailing edge _can_ land on an integer — and the traverse has many
+   walls. Measured: with 0.4, the rank-S route was shoved back at the Lava Works cliff edge, a gantry
+   edge and the Relay 1 pillar, and a ferry dismount was shoved into lava. With 0.39 the trailing
+   edge (`wall − 2·0.39` plus multiples of 1/60) can never be an integer, so the coincidence cannot
+   arise. Sector 1's beats, ticks and lose deaths are unchanged by it. **Reported for the mode:** an
+   `EPS` on the "behind" tests in `resolveX` (as `overlapsX`/`overlapsY` already have) fixes it at the
+   source; the game should then return to 0.4.
+
+7. **The presentation is derived from the scene.** `poc/platformer.mjs` maps every beetle, ferry,
+   lift, relay, cog, spring and hazard volume it finds in the scene, generates ledge warning posts
+   from the collision grid, frames dock girders from the ferries' tracks, and repeats the parallax
+   layers along the traverse. Adding an actor to the scene cannot leave it unpainted.
+
+Tuned geometry/timing: Sector 1 keeps the original columns (flat 0–6, spike pit 7–9, plateau 10–19,
+**lava gap 20–26**, ledge 27–36, coyote gap 37–38, landing 39–41, +1 pillar 42–45); its beetle
+patrols x15–17 and its ferry runs at 4 u/s; presses @28/@74 (pit, stomp) and @288/@317 (coyote,
+buffer). Ferry, lift and beetle phases in the later sectors were tuned so the ideal line flows with
+short, readable waits; every tuned jump in the rank-S route has a window of several ticks.

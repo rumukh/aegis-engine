@@ -372,15 +372,16 @@ describe('aegis record / replay', () => {
       finalHash: string;
     };
     expect(file.tickRate).toBe(30);
-    // Captured from the pre-fix 30 Hz run; replay used to default to a different 60 Hz hash.
-    expect(file.finalHash).toBe('fc8a35e4d2c6c337');
+    // A 30 Hz run of the live scene, recaptured when Coyote Gap became the five-sector traverse;
+    // replay used to default to a different 60 Hz hash.
+    expect(file.finalHash).toBe('242172e230ec5f57');
     const replayed = await cli(['replay', 'rate.replay.json', '--json'], dir);
     expect(replayed.code).toBe(0);
     expect(JSON.parse(replayed.out)).toMatchObject({
       tickRate: 30,
       tickRateSource: 'recording',
       verified: true,
-      actualHash: 'fc8a35e4d2c6c337',
+      actualHash: '242172e230ec5f57',
       problems: [],
       unverified: [],
     });

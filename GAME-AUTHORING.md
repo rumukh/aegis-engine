@@ -511,7 +511,21 @@ import {
 } from '@aegis/mode-platformer';
 import { COYOTE_GAP_COMPONENTS } from './components.js';
 import { COYOTE_GAP_GAME_SYSTEMS } from './systems.js';
-import { DAMAGE_TAKEN, ENEMY_KILLED, LEVEL_COMPLETED, PLAYER_DIED } from './events.js';
+import {
+  CELL_GAINED,
+  COG_COLLECTED,
+  COGS_ALL,
+  DAMAGE_TAKEN,
+  ENEMY_KILLED,
+  LEVEL_COMPLETED,
+  PLAYER_DIED,
+  PLAYER_RESPAWNED,
+  RELAY_LIT,
+  SECTOR_CLEARED,
+  SECTOR_PERFECT,
+  SPRING_LAUNCHED,
+  STOMP_STREAK,
+} from './events.js';
 
 export function coyoteGapSchedule(): Schedule {
   return createSchedule().addAll([
@@ -532,7 +546,24 @@ export const coyoteGapPlugin: ModePlugin = {
     [DAMAGE_TAKEN]: { fields: { amount: 'number', source: { enum: ['critter', 'hazard'] } } },
     [ENEMY_KILLED]: { fields: { name: { nullable: 'string' }, tick: 'number' } },
     [PLAYER_DIED]: { fields: { cause: 'string', tick: 'number' } },
-    [LEVEL_COMPLETED]: { fields: { tick: 'number' } },
+    [LEVEL_COMPLETED]: {
+      fields: { tick: 'number', cogs: 'number', total: 'number', falls: 'number', rank: 'string' },
+    },
+    [COG_COLLECTED]: {
+      fields: { name: { nullable: 'string' }, cogs: 'number', total: 'number', tick: 'number' },
+    },
+    [COGS_ALL]: { fields: { total: 'number', tick: 'number' } },
+    [CELL_GAINED]: { fields: { cells: 'number', tick: 'number' } },
+    [RELAY_LIT]: {
+      fields: { relay: 'number', title: 'string', cells: 'number', tick: 'number' },
+    },
+    ...Object.fromEntries(SECTOR_CLEARED.map((type) => [type, { fields: { tick: 'number' } }])),
+    [SECTOR_PERFECT]: { fields: { sector: 'number', tick: 'number' } },
+    [PLAYER_RESPAWNED]: {
+      fields: { cause: 'string', cells: 'number', relay: 'number', tick: 'number' },
+    },
+    [SPRING_LAUNCHED]: { fields: { name: { nullable: 'string' }, tick: 'number' } },
+    [STOMP_STREAK]: { fields: { streak: 'number', tick: 'number' } },
   }),
   init: (world: World): void => platformerInit(world),
   systems: () => coyoteGapSchedule(),
@@ -631,31 +662,31 @@ With that beside the scene, the CLI drives the real game — and **says which pl
 many systems that installed**, so you can never be quietly running something else:
 
 ```
-$ npx aegis run games/iso/levels/server-vault.scene.json --ticks 960 --input games/iso/play/server-vault.input
+$ npx aegis run games/iso/levels/server-vault.scene.json --ticks 4020 --input games/iso/play/server-vault.input
 scene    : games/iso/levels/server-vault.scene.json
 mode     : iso
 plugin   : @aegis/game-iso#serverVaultPlugin (aegis.json: …/games/iso/aegis.json)
-systems  : 12
-ticks    : 960
+systems  : 17
+ticks    : 4020
 seed     : poc-iso
-hash     : cb0f07007ad8608a
-entities : 6
+hash     : 7d626579157f956a
+entities : 13
 events:
-  cell.entered ×27
-  move.ordered ×5
-  path.resolved ×5
-  attack.fired ×4
-  damage.taken ×2
-  enemy.damaged ×2
-  trigger.entered ×2
-  attack.ordered ×1
-  door.opened ×1
-  enemy.killed ×1
-  entity.died ×1
-  guard.alerted ×1
+  cell.entered ×168
+  path.resolved ×113
+  attack.fired ×42
+  enemy.damaged ×25
+  move.ordered ×24
+  trigger.entered ×22
+  damage.taken ×17
+  …
+  deck.cleared ×3
+  deck.entered ×3
+  core.secured ×1
+  lockdown.started ×1
   mission.completed ×1
   path.blocked ×1
-  switch.activated ×1
+  …
 ```
 
 The `--plugin` flag overrides it and reports its own provenance (`(--plugin)` instead of the
@@ -666,11 +697,11 @@ $ npx aegis run games/platformer/levels/coyote-gap.scene.json --ticks 400 --inpu
 scene    : games/platformer/levels/coyote-gap.scene.json
 mode     : platformer
 plugin   : @aegis/game-platformer#coyoteGapPlugin (--plugin)
-systems  : 11
+systems  : 16
 ticks    : 400
 seed     : poc-platformer
-hash     : d813e4e19db7444d
-entities : 7
+hash     : 4c38efbd3634bd75
+entities : 71
 ```
 
 #### The refusal is the important part
@@ -736,34 +767,28 @@ Excerpts from three shipped playthroughs; NULL MERIDIAN extends the FPS vocabula
 (`games/platformer/play/coyote-gap.input`):
 
 ```text
-press Jump @28          # beat 2: clear the spike pit onto the plateau
-press Jump @74          # beat 3: stomp the critter from above -> enemy.killed + bounce
-
-hold Right 0..126       # beats 1-3: run to the lip of the lava gap, then STOP on solid ground
-hold Right 138..152     # beat 4a: the ferry has docked left -> step aboard (platform.boarded)
-                        # beat 4b: ticks 152..189 Right is UN-HELD -- we stand still and the
-                        #          ferry carries us across the lava (x rises with no input)
-hold Right 190..400     # beat 4c: ferry has reached the right dock -> walk off onto the ledge,
-                        #          then keep running toward the coyote gap
+hold Right 0..126       # run to the lip of the lava gap, then STOP on solid ground
+press Jump @28          # clear the spike pit (cog over the pit)
+press Jump @74          # stomp the beetle from above -> enemy.killed + bounce
+hold Right 138..152     # the ferry has docked left -> step aboard (platform.boarded)
+                        # ticks 152..189 Right is UN-HELD: the ferry carries us over the lava
+hold Right 190..656     # walk off onto the ledge and keep running
 ```
 
 Note the deliberate **gap** in the hold. Not holding a key is an authored beat; that script is
 what proves the moving platform actually carries the player.
 
-**iso** — pointer clicks on grid cells (`games/iso/play/server-vault.input`):
+**iso** — pointer clicks on grid cells (`games/iso/play/server-vault.input`; its opening, the
+original one-level route, which now clears Deck 1 of four):
 
 ```text
 click 1,5 @40     # hold the spawn first: at (1,1) the guard can never see us (Chebyshev >= 4),
                   # so the clockwork patrol really walks. Then descend the winding left column.
-click 7,5 @102    # chase it up the corridor. It has swept (1,5) -> (9,5) — eight legs — before it
-                  # turns and spots us at t178, and it freezes on (9,5) the moment it does.
-click 9,5 @195    # attack-move: we let it fire first (t178, t218) and kill it at t225 with two
-                  # shots -> enemy.killed, damage.taken x2, Health 20.
-click 9,1 @232    # head for the security switch: cross to the col-7 shaft and climb toward (9,1).
-click 4,7 @300    # try the vault while still climbing the col-9 shaft: the door is sealed, so the
-                  # pathfinder honestly reports path.blocked and drops the in-flight order.
-click 9,1 @308    # resume to the security switch; reaching (9,1) at t330 unseals the vault door.
-click 4,7 @340    # the same target now resolves against the mutated grid -> mission.completed t505
+click 7,5 @102    # chase it up the corridor. It has swept (1,5) -> (9,5) before it spots us at t178.
+click 9,5 @195    # attack-move: it fires first (t178, t218), we drop it at t225 -> Health 20.
+click 9,1 @232    # head for the key console up the col-7 shaft.
+click 4,7 @300    # try the lift while the shutter is still sealed -> path.blocked, route.denied.
+click 9,1 @308    # resume to the console; reaching (9,1) at t322 unseals the shutter.
 ```
 
 Read that script as a specification of the _playthrough_, not just the input. Every comment names
@@ -775,17 +800,20 @@ more than it looks.
 **fps** — absolute aim plus analog movement (`games/fps/play/sector-breach.input`):
 
 ```text
-# 1. Face the east wall panel and shoot it to open the blast door.
-aim 90 0 @8
+# 1. Arrival Bay: shoot the amber breach panel on the east wall to open the blast door.
+aim 88 0 @8
 press Fire @20
+aim 0 0 @24
 
-# 2. Face north (into the facility) and advance out of the start room.
-aim 0 0 @32
-axis Forward 1 40..124
+# 2. Sidestep for the first data core in the bay's north-west corner, then line up on the corridor.
+axis Strafe -1 24..64
+axis Forward 1 64..84
+axis Strafe 1 84..124
+axis Forward 1 124..188
 
 # 3. Leap the coolant pit — take off just before its south lip.
-press Jump @124
-axis Forward 1 124..170
+press Jump @188
+axis Forward 1 188..234
 ```
 
 Prefer `aim` over `look` when you know where you want to point: `aim` is absolute and survives
@@ -976,22 +1004,22 @@ $ npx aegis run games/iso/levels/server-vault.scene.json --ticks 60 --ascii
 scene    : games/iso/levels/server-vault.scene.json
 mode     : iso
 plugin   : @aegis/game-iso#serverVaultPlugin (aegis.json: …/games/iso/aegis.json)
-systems  : 12
+systems  : 17
 ticks    : 60
 seed     : poc-iso
-hash     : 77eb885f841099ca
-entities : 6
+hash     : ffa4197945352223
+entities : 9
 events:
   (no events)
 # ascii tick=60 12x9
 ############
-#@..#...#K.#
+#@..#.K.#K.#
 #.#.#.#.#..#
 #.#...#...##
-#.###.#.##.#
+#.###.#.##K#
 #..G.......#
 ####D#######
-#...X......#
+#...K......#
 ############
 # legend
   # = solid wall (impassable)
@@ -1103,7 +1131,7 @@ $ npx aegis inspect games/fps/levels/sector-breach.scene.json --plugin "@aegis/g
 
 Two caveats, and they are why you should assert on world state and use the frame only to
 understand: only entities the mode's `ViewProvider` considers renderable and in view appear at all
-— at tick 9 the run held five entities and the frame listed just the `button` — and the
+— at tick 9 the run held 42 entities and the frame listed just the `button` — and the
 fps `occluded` / `visibleFraction` fields are flagged in
 `docs/architecture.md` §8 as the least settled contract in the engine.
 
@@ -1186,7 +1214,7 @@ import { serverVaultPlugin, SERVER_VAULT_SCRIPT } from '@aegis/game-iso';
 
 const result = await runScene('games/iso/levels/server-vault.scene.json', {
   plugin: serverVaultPlugin,
-  ticks: 960,
+  ticks: 4020,
   seed: 'poc-iso',
   input: SERVER_VAULT_SCRIPT, // or your own DSL text
   captureHistory: true, // needed for result.at(tick) and assertInvariant
@@ -1385,7 +1413,7 @@ wrong — only that it is different. Correctness lives in the named assertions.
 
 Two shipped examples are worth reading before you write your own, because both spell out the
 _provenance_ of the number rather than just declaring it golden:
-[`games/iso/src/server-vault.ts`](./games/iso/src/server-vault.ts) (`GOLDEN_HASH`, pinned after
+[`games/iso/src/playthroughs.ts`](./games/iso/src/playthroughs.ts) (`GOLDEN_HASH`, pinned after
 the first green run) and
 [`games/fps/src/sector-breach.gametest.ts`](./games/fps/src/sector-breach.gametest.ts), whose
 comment states explicitly that the value is a literal "not `result.hash`, which is

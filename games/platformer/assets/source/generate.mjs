@@ -602,6 +602,48 @@ function foreground() {
 
 function effect(index) {
   if (index === 8) return '';
+  if (index === 9) {
+    // Brass cog pickup: eight teeth around a riveted hub, with a warm halo so it reads on rock.
+    const teeth = Array.from({ length: 8 }, (_, i) =>
+      rect(
+        -8,
+        -47,
+        16,
+        18,
+        '#c9964f',
+        3,
+        `transform="rotate(${i * 45})" stroke="${ink}" stroke-width="3"`,
+      ),
+    ).join('');
+    return group(
+      'translate(64 64)',
+      [
+        circle(0, 0, 60, 'url(#ember)', 'opacity=".55"'),
+        teeth,
+        circle(0, 0, 35, 'url(#metal)', `stroke="${ink}" stroke-width="4"`),
+        circle(0, 0, 24, 'none', `stroke="#8a6338" stroke-width="3"`),
+        circle(0, 0, 12, ink),
+        circle(0, 0, 6, cream),
+        path('M-22 -18Q-12 -30 4 -31', 'none', '#fff1c8', 4, 'opacity=".85"'),
+        ...[0, 90, 180, 270].map((angle) =>
+          group(`rotate(${angle + 45})`, circle(0, -29, 2.5, '#6a5138')),
+        ),
+      ].join(''),
+    );
+  }
+  if (index === 10) {
+    // Spring pad: a riveted base, a teal coil and a signal-lit launch plate.
+    return [
+      ellipse(64, 121, 46, 5, ink, 'opacity=".25"'),
+      path('M22 104L106 104L112 118L16 118Z', '#365c66', ink, 4),
+      [32, 96].map((x) => bolt(x, 111, 3)).join(''),
+      path('M40 100L88 92L40 84L88 76L40 68L88 60L40 52', 'none', ink, 10),
+      path('M40 100L88 92L40 84L88 76L40 68L88 60L40 52', 'none', '#7fb7ae', 5),
+      path('M18 48L110 48L104 36L24 36Z', brass, ink, 4),
+      rect(30, 28, 68, 10, signal, 4, `stroke="${ink}" stroke-width="3"`),
+      path('M42 33L86 33', 'none', '#e8fff6', 3, 'opacity=".9"'),
+    ].join('');
+  }
   if (index < 4) {
     const amount = index + 1;
     const opacity = [0.95, 0.7, 0.4, 0.16][index];
@@ -676,13 +718,13 @@ const outputs = new Map([
   [
     'effects.svg',
     svg(
-      1152,
+      1408,
       128,
       atlas(
-        9,
+        11,
         128,
         128,
-        Array.from({ length: 9 }, (_, i) => i),
+        Array.from({ length: 11 }, (_, i) => i),
         effect,
       ),
       gradients,
@@ -775,11 +817,11 @@ const manifest = {
     foreground: { file: 'foreground.svg', width: 1536, height: 512 },
     effects: {
       file: 'effects.svg',
-      width: 1152,
+      width: 1408,
       height: 128,
       frameWidth: 128,
       frameHeight: 128,
-      columns: 9,
+      columns: 11,
       frames: frames(
         [
           'dust-0',
@@ -791,8 +833,10 @@ const manifest = {
           'impact',
           'spark',
           'clear',
+          'cog',
+          'spring',
         ],
-        9,
+        11,
         128,
         128,
       ),

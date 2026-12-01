@@ -128,11 +128,11 @@
     "foreground": { "file": "foreground.svg", "width": 1536, "height": 512 },
     "effects": {
       "file": "effects.svg",
-      "width": 1152,
+      "width": 1408,
       "height": 128,
       "frameWidth": 128,
       "frameHeight": 128,
-      "columns": 9,
+      "columns": 11,
       "frames": {
         "dust-0": { "x": 0, "y": 0, "width": 128, "height": 128 },
         "dust-1": { "x": 128, "y": 0, "width": 128, "height": 128 },
@@ -142,7 +142,9 @@
         "ember-glow": { "x": 640, "y": 0, "width": 128, "height": 128 },
         "impact": { "x": 768, "y": 0, "width": 128, "height": 128 },
         "spark": { "x": 896, "y": 0, "width": 128, "height": 128 },
-        "clear": { "x": 1024, "y": 0, "width": 128, "height": 128 }
+        "clear": { "x": 1024, "y": 0, "width": 128, "height": 128 },
+        "cog": { "x": 1152, "y": 0, "width": 128, "height": 128 },
+        "spring": { "x": 1280, "y": 0, "width": 128, "height": 128 }
       }
     }
   }

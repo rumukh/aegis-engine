@@ -52,6 +52,12 @@ function phrase(frequencies, noteSeconds) {
 
 const accessTone = phrase([660, 880, 1100], 0.18);
 const alertTone = phrase([440, 660], 0.24);
+const chimeTone = phrase([1046.5, 1318.5, 1568, 2093], 0.09);
+const clearTone = phrase([523.25, 659.25, 783.99, 1046.5], 0.16);
+const crackedTone = phrase([523.25, 659.25, 783.99, 1046.5, 1318.5, 1568], 0.14);
+const klaxonTone = phrase([392, 311.13, 392, 311.13, 392, 311.13], 0.2);
+/** Silence the first and last few milliseconds so every cue starts and ends at rest. */
+const edges = (p, seconds) => Math.min(1, (p * seconds) / 0.006, ((1 - p) * seconds) / 0.006);
 
 export function audio() {
   return new Map([
@@ -111,6 +117,80 @@ export function audio() {
           Math.min(1, p * 7) *
           (1 - p),
       ),
+    ],
+    // A bright four-note sparkle: a data cache was recovered.
+    [
+      'data-chime.wav',
+      wav(
+        0.56,
+        (t, p) =>
+          (chimeTone(t) * 0.24 + tone(2093, t) * 0.04 * (1 - p)) * fade(p, 0.02) * edges(p, 0.56),
+      ),
+    ],
+    // A rising, warm sweep: integrity restored at a repair dock.
+    [
+      'repair-hum.wav',
+      wav(
+        0.9,
+        (t, p) =>
+          (tone(196 + 220 * p, t) * 0.18 + tone(392 + 440 * p, t) * 0.08) *
+          Math.min(1, p * 8) *
+          (1 - p) *
+          edges(p, 0.9),
+      ),
+    ],
+    // A short triumphant arpeggio: a deck is cleared and the lift descends.
+    [
+      'deck-clear.wav',
+      wav(
+        1.05,
+        (t, p) =>
+          (clearTone(t) * 0.22 + tone(261.63, t) * 0.07 * Math.min(1, t * 4)) *
+          fade(p, 0.02) *
+          edges(p, 1.05),
+      ),
+    ],
+    // A two-tone klaxon with a tremolo: the lockdown has begun.
+    [
+      'lockdown.wav',
+      wav(
+        1.2,
+        (t, p) =>
+          (klaxonTone(t) * 0.26 + tone(196, t) * 0.06) *
+          (0.7 + tone(8, t) * 0.3) *
+          Math.min(1, p * 30) *
+          (1 - p) *
+          edges(p, 1.2),
+      ),
+    ],
+    // A falling zap through static: the Warden's shield collapses.
+    [
+      'shield-down.wav',
+      wav(
+        0.72,
+        (t, p, noise) =>
+          (tone(880 - 700 * p, t) * 0.24 + noise * 0.22 * (1 - p)) *
+          fade(p, 0.015) *
+          edges(p, 0.72),
+      ),
+    ],
+    // The payoff: a rising major run resolving onto a held chord.
+    [
+      'vault-cracked.wav',
+      wav(2.4, (t, p) => {
+        const blend = Math.min(1, Math.max(0, (t - 0.7) / 0.25));
+        const chord =
+          tone(523.25, t) * 0.1 +
+          tone(659.25, t) * 0.09 +
+          tone(783.99, t) * 0.08 +
+          tone(1046.5, t) * 0.06;
+        return (
+          (crackedTone(t) * 0.22 * (1 - blend) + chord * blend * (1 + tone(5, t) * 0.08)) *
+          Math.min(1, p * 40) *
+          (1 - p) *
+          edges(p, 2.4)
+        );
+      }),
     ],
   ]);
 }
