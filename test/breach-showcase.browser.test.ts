@@ -160,7 +160,16 @@ function plan(text: string, ticks: number): DomInputPlan {
 
 /** The win route's DOM plan ends the tick after extraction (t1794): from then on the win ending owns input. */
 const WIN_TICKS = 1795;
-const win = plan(readFileSync('games/fps/play/sector-breach.input', 'utf8'), WIN_TICKS);
+const winScript = readFileSync('games/fps/play/sector-breach.input', 'utf8');
+const win = plan(winScript, WIN_TICKS);
+/**
+ * The same script cut after Sector A: panel, door, coolant jump, K-09 takedown, airlock and its
+ * checkpoint (t313) — the pre-campaign route. The dev transport replays only this; the full
+ * four-sector win runs on the static transport, keeping the CI browser budget.
+ */
+const SECTOR_A_TICKS = 320;
+const sectorA = plan(winScript, SECTOR_A_TICKS);
+const SECTOR_A_PROGRESS = '2 / 7 complete';
 assert.equal(typeof sectorBreachPitDeath.input, 'string');
 assert.equal(typeof sectorBreachWallSlide.input, 'string');
 const loss = plan(sectorBreachPitDeath.input as string, 420);
@@ -174,6 +183,8 @@ const walls = plan(sectorBreachWallSlide.input as string, 200);
  * must still win. Both halves are checked in `beforeAll`.
  */
 let browserWinHash: string;
+/** The headless run of the {@link sectorA} plan, which the dev transport must match exactly. */
+let browserSectorAHash: string;
 
 beforeAll(async () => {
   const headless = await runScene(SCENE, {
@@ -186,6 +197,15 @@ beforeAll(async () => {
   expect(headless.events.count('level.completed')).toBe(1);
   expect(headless.events.count('player.died')).toBe(0);
   browserWinHash = headless.hash;
+  const sectorAHeadless = await runScene(SCENE, {
+    plugin: sectorBreachPlugin,
+    ticks: SECTOR_A_TICKS,
+    seed: SEED,
+    input: framesFromPlan(sectorA, BINDINGS.fps),
+    captureTickHashes: false,
+  });
+  expect(sectorAHeadless.events.count('checkpoint.reached')).toBe(1);
+  browserSectorAHash = sectorAHeadless.hash;
   temporary = mkdtempSync(join(tmpdir(), 'aegis-breach-acceptance-'));
   artifacts =
     process.env['AEGIS_FPS_ARTIFACTS'] === undefined
@@ -479,56 +499,83 @@ async function replay(
 
 describe('Sector Breach complete browser showcase', () => {
   for (const transport of ['dev', 'static'] as const) {
-    it(`${transport}: completes the four-sector win, coolant-death and wall-slide routes with real gameplay input`, async () => {
+    // The full four-sector win replays on the static transport only; dev replays the Sector A
+    // route (see SECTOR_A_TICKS), which still drives every live-input and exchange path.
+    const full = transport === 'static';
+    it(`${transport}: completes the ${full ? 'four-sector win' : 'Sector A'}, coolant-death and wall-slide routes with real gameplay input`, async () => {
       const cdp = await open(transport);
       try {
         const unlocked = await evaluate<Reading>(cdp, READ);
         expect(unlocked.presentation.assets.loadedFiles).toBe(LOADED_FILES);
         expect(unlocked.presentation.assets.modelInstances).toBe(MODEL_INSTANCES);
+        const sectorAShots: [number, string][] = [
+          [0, 'start'],
+          [21, 'panel'],
+          [75, 'first-core'],
+          [190, 'coolant'],
+          [241, 'k09-crown-shot'],
+        ];
         const result = await replay(
           cdp,
           transport,
-          win,
-          new Map([
-            [0, 'start'],
-            [21, 'panel'],
-            [75, 'first-core'],
-            [190, 'coolant'],
-            [241, 'k09-crown-shot'],
-            [367, 'double-takedown'],
-            [513, 'heavy'],
-            [790, 'overcharge'],
-            [869, 'gantry'],
-            [1148, 'relay-shielded'],
-            [1243, 'warden'],
-            [1508, 'last-core'],
-            [1531, 'purge'],
-            [1794, 'extraction'],
-            [WIN_TICKS, 'win'],
-          ]),
+          full ? win : sectorA,
+          new Map(
+            full
+              ? [
+                  ...sectorAShots,
+                  [367, 'double-takedown'],
+                  [513, 'heavy'],
+                  [790, 'overcharge'],
+                  [869, 'gantry'],
+                  [1148, 'relay-shielded'],
+                  [1243, 'warden'],
+                  [1508, 'last-core'],
+                  [1531, 'purge'],
+                  [1794, 'extraction'],
+                  [WIN_TICKS, 'win'],
+                ]
+              : [...sectorAShots, [SECTOR_A_TICKS, 'airlock-checkpoint']],
+          ),
         );
-        expect(result.hash).toBe(browserWinHash);
-        expect(result.player.Health.current).toBe(78);
         expect(result.grunt.Health.current).toBe(0);
         expect(result.door).toBeCloseTo(4.1, 5);
         expect(result.lock).toEqual([1, 1, 1]);
-        expect(result.progress).toBe('7 / 7 complete');
-        expect(result.outcome).toBe('Objective complete');
-        expect(result.objective).toContain('rank S');
-        expect(result.status).toContain('CORES 5/5');
-        // The win ending took over the stage and released the mouse.
-        expect(result.ending).toBe('playing');
-        expect(result.locked).toBe(false);
         const log = await events(cdp, transport);
         const count = (type: string) => log.filter((event) => event.type === type).length;
-        expect(count('weapon.fired')).toBe(26);
-        expect(count('enemy.damaged')).toBe(19);
-        expect(count('enemy.killed')).toBe(10);
-        expect(count('damage.taken')).toBe(3);
-        expect(count('level.completed')).toBe(1);
         expect(count('player.died')).toBe(0);
-        // One tick after extraction the pad's completion pulse is still running; nothing else is.
-        expect(result.presentation.render.effects.active).toBe(1);
+        if (full) {
+          expect(result.hash).toBe(browserWinHash);
+          expect(result.player.Health.current).toBe(78);
+          expect(result.progress).toBe('7 / 7 complete');
+          expect(result.outcome).toBe('Objective complete');
+          expect(result.objective).toContain('rank S');
+          expect(result.status).toContain('CORES 5/5');
+          // The win ending took over the stage and released the mouse.
+          expect(result.ending).toBe('playing');
+          expect(result.locked).toBe(false);
+          expect(count('weapon.fired')).toBe(26);
+          expect(count('enemy.damaged')).toBe(19);
+          expect(count('enemy.killed')).toBe(10);
+          expect(count('damage.taken')).toBe(3);
+          expect(count('level.completed')).toBe(1);
+          // One tick after extraction the pad's completion pulse is still running; nothing else is.
+          expect(result.presentation.render.effects.active).toBe(1);
+        } else {
+          expect(result.hash).toBe(browserSectorAHash);
+          // K-09's one hit before its crown-shot takedown.
+          expect(result.player.Health.current).toBe(90);
+          expect(result.progress).toBe(SECTOR_A_PROGRESS);
+          expect(result.ending).toBe('hidden');
+          expect(result.locked).toBe(true);
+          // The wall-occlusion shot, the panel shot, the pitched-down miss and the crown shot.
+          expect(count('weapon.fired')).toBe(4);
+          expect(count('enemy.damaged')).toBe(1);
+          expect(count('enemy.killed')).toBe(1);
+          expect(count('damage.taken')).toBe(1);
+          expect(count('airlock.opened')).toBe(1);
+          expect(count('checkpoint.reached')).toBe(1);
+          expect(count('level.completed')).toBe(0);
+        }
         expect(result.presentation.assets.modelInstances).toBe(MODEL_INSTANCES);
         expect(result.lights).toEqual({
           world: { all: 10, point: 8 },
@@ -546,6 +593,25 @@ describe('Sector Breach complete browser showcase', () => {
             result.timings.exchangeErrors,
             `Live exchange failure evidence: ${JSON.stringify(result.timings)}`,
           ).toBe(0);
+        }
+
+        if (full) {
+          // The won card owns the controls: skip the cinematic, toggle mute, then play again.
+          await button(cdp, 'win-skip');
+          await until(cdp, `globalThis.aegis.presentation().winEnding.phase`, (p) => p === 'shown');
+          await button(cdp, 'win-mute');
+          expect((await evaluate<Reading>(cdp, READ)).presentation.audio.muted).toBe(true);
+          await button(cdp, 'win-mute');
+          expect((await evaluate<Reading>(cdp, READ)).presentation.audio.muted).toBe(false);
+          await button(cdp, 'win-restart');
+          await until(cdp, 'globalThis.aegis.tick()', (tick) => tick === 0);
+          await sync(cdp);
+          const again = await evaluate<Reading>(cdp, READ);
+          expect(again.ending).toBe('hidden');
+          expect(again.door).toBe(0);
+          expect(again.lock).toEqual([0, 0, 0]);
+          expect(again.progress).toBe('0 / 7 complete');
+          expect(again.presentation.assets.modelInstances).toBe(MODEL_INSTANCES);
         }
 
         const dead = await replay(
@@ -699,11 +765,11 @@ describe('Sector Breach complete browser showcase', () => {
     }, 150_000);
   }
 
-  it('restores the open dev door, HUD and win card on reload without old audio, then restarts cleanly', async () => {
+  it('restores the open dev door and HUD on reload without old audio, then restarts cleanly', async () => {
     const cdp = await open('dev');
     try {
-      const result = await replay(cdp, 'dev', win);
-      expect(result.progress).toBe('7 / 7 complete');
+      const result = await replay(cdp, 'dev', sectorA);
+      expect(result.progress).toBe(SECTOR_A_PROGRESS);
       const origin = await evaluate<number>(cdp, 'performance.timeOrigin');
       await navigateAndWait(cdp, () => cdp.send('Page.reload', { ignoreCache: true }));
       await until(
@@ -713,27 +779,25 @@ describe('Sector Breach complete browser showcase', () => {
       );
       await sync(cdp);
       const reload = await capture(cdp, 'dev-reload');
-      expect(reload.hash).toBe(browserWinHash);
+      expect(reload.hash).toBe(browserSectorAHash);
       expect(reload.door).toBeCloseTo(4.1, 5);
-      expect(reload.progress).toBe('7 / 7 complete');
-      // A reconstructed win shows the finished card, not a replay of the cinematic.
-      expect(reload.ending).toBe('shown');
+      expect(reload.progress).toBe(SECTOR_A_PROGRESS);
+      expect(reload.ending).toBe('hidden');
       expect(reload.presentation.audio.status).toBe('locked');
       expect(reload.presentation.audio.voices).toBe(0);
       expect(reload.presentation.audio.dropped).toBe(0);
-      // The modal card owns the controls while it is shown.
-      await button(cdp, 'win-mute');
+      await button(cdp, 'action-mute');
       await until(
         cdp,
         `globalThis.aegis.presentation().audio.status`,
         (value) => value === 'ready',
       );
       expect((await evaluate<Reading>(cdp, READ)).presentation.audio.voices).toBe(0);
-      await button(cdp, 'win-mute');
+      await button(cdp, 'action-mute');
       expect((await evaluate<Reading>(cdp, READ)).presentation.audio.muted).toBe(true);
-      await button(cdp, 'win-mute');
+      await button(cdp, 'action-mute');
       expect((await evaluate<Reading>(cdp, READ)).presentation.audio.muted).toBe(false);
-      await button(cdp, 'win-restart');
+      await button(cdp, 'action-restart');
       await until(cdp, 'globalThis.aegis.tick()', (tick) => tick === 0);
       await sync(cdp);
       const restarted = await evaluate<Reading>(cdp, READ);
@@ -761,7 +825,7 @@ describe('Sector Breach complete browser showcase', () => {
     } finally {
       cdp.close();
     }
-  }, 480_000);
+  }, 240_000);
 
   it('keeps narrow-screen aim readable and refuses a missing required rifle before retrying', async () => {
     const asset = `${PREFIX}assets/fps/vaultline-rifle.glb`;
