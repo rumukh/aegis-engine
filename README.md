@@ -154,13 +154,13 @@ checkout and play on their own sites. The [collection page](https://rumukh.githu
 links to each one after the four demos; its covers are cut from each game's own art, and
 `release.json` records their provenance.
 
-| Game                                                                                                                       | What it is                                                | Built on                                                       |
-| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
-| [Dragon Valley](https://rumukh.github.io/dragon-valley/) ([source](https://github.com/rumukh/dragon-valley))               | A math adventure for grades 1–3, in English               | [Action-driven SDK](docs/api/standalone-consumers.md)          |
-| [Perlové moře](https://rumukh.github.io/pearl-sea/) ([source](https://github.com/rumukh/pearl-sea))                        | A Czech spelling and grammar adventure for grades 3–4     | [Action-driven SDK](docs/api/standalone-consumers.md)          |
-| [Крестец](https://rumukh.github.io/witch-kitchen/) ([source](https://github.com/rumukh/witch-kitchen))                     | A cosy, turn-based witch's-kitchen game, in Russian       | [Action-driven SDK](docs/api/standalone-consumers.md)          |
-| [Пушистое бюро расследований](https://rumukh.github.io/fluffy-bureau/) ([source](https://github.com/rumukh/fluffy-bureau)) | A cosy family detective game, in Russian                  | [Action-driven SDK](docs/api/standalone-consumers.md)          |
-| [КОРОВАНЫ II](https://rumukh.github.io/korovany-2/) ([source](https://github.com/rumukh/korovany-2))                       | A 3D dark-fantasy convoy campaign, in Russian and English | The engine as a submodule, rendered with `@aegis/render-three` |
+| Game                                                                                                                       | What it is                                                      | Built on                                                       |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------- |
+| [Dragon Valley](https://rumukh.github.io/dragon-valley/) ([source](https://github.com/rumukh/dragon-valley))               | A math adventure for grades 1–3, in English                     | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [Perlové moře](https://rumukh.github.io/pearl-sea/) ([source](https://github.com/rumukh/pearl-sea))                        | A Czech spelling and grammar adventure for grades 3–4           | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [Крестец](https://rumukh.github.io/witch-kitchen/) ([source](https://github.com/rumukh/witch-kitchen))                     | A cosy, turn-based witch's-kitchen game, in Russian and English | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [Пушистое бюро расследований](https://rumukh.github.io/fluffy-bureau/) ([source](https://github.com/rumukh/fluffy-bureau)) | A cosy family detective game, in Russian and English            | [Action-driven SDK](docs/api/standalone-consumers.md)          |
+| [КОРОВАНЫ II](https://rumukh.github.io/korovany-2/) ([source](https://github.com/rumukh/korovany-2))                       | A 3D dark-fantasy convoy campaign, in Russian and English       | The engine as a submodule, rendered with `@aegis/render-three` |
 
 The list lives in [`poc/external-games.mjs`](poc/external-games.mjs).
 
