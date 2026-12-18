@@ -21,6 +21,7 @@ import { extname } from 'node:path';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { DiagnosticError } from '@aegis/core';
 import type { Diagnostic, InputSource } from '@aegis/core';
+import { encodeFrame } from './frame-encoder.js';
 import { drainEventLines, toEventLines } from './frame-events.js';
 import { createLiveSession } from './session.js';
 import type { LiveSession } from './session.js';
@@ -504,7 +505,7 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
           ) {
             sendJson(response, 400, {
               error:
-                'client requires a bounded page id, boolean claim, observed generation and nonnegative safe input.seq.',
+                'client requires a bounded page id, boolean claim, observed generation, nonnegative safe input.seq and, if present, a null or bounded resourceBase token.',
             });
             return;
           }
@@ -535,18 +536,21 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
             : Math.min(Math.max(now - runtime.lastFrameAt, 0), MAX_FRAME_SECONDS);
         runtime.lastFrameAt = now;
         const steps = runtime.session.advance(elapsed);
+        const base = body?.client?.resourceBase;
+        const frame = frameBody(runtime, steps, {
+          // A timed-out request can reach the server after its replacement.
+          drainEvents: base === undefined || inputStatus?.reason !== 'stale',
+          ...(client === undefined ? {} : { client }),
+          ...(inputStatus === undefined ? {} : { inputStatus }),
+          withEventHistory:
+            runtime.presentation !== undefined &&
+            body?.presentationGeneration !== undefined &&
+            body.presentationGeneration !== runtime.generation,
+        });
         sendJson(
           response,
           200,
-          frameBody(runtime, steps, {
-            drainEvents: true,
-            ...(client === undefined ? {} : { client }),
-            ...(inputStatus === undefined ? {} : { inputStatus }),
-            withEventHistory:
-              runtime.presentation !== undefined &&
-              body?.presentationGeneration !== undefined &&
-              body.presentationGeneration !== runtime.generation,
-          }),
+          client === undefined || base === undefined ? frame : encodeFrame(frame, client, base),
         );
         return;
       }

@@ -127,6 +127,11 @@ crew evidence, evade a corrupted rescue responder and depart. **No gun combat.**
 gated interactions, recoverable system-routing decisions, sight/noise detection and real
 chase/search/evasion run in the deterministic simulation.
 
+The [cinematic presentation](docs/api/cinematic-presentation.md) makes the station react:
+the wheel and isolator follow your hand, the console mirrors your selection, and the energized
+feeder lights up toward the infirmary. Walls muffle the responder's footsteps. These are
+read-only bindings; skipping a render cannot advance an interaction.
+
 **Controls:** WASD/mouse; E interacts, Q selects a labeled option, C crouches, Shift sprints,
 F toggles the flashlight. **Controller:** sticks move/look; A interacts, X selects, B crouches,
 LB sprints, Y toggles the light. See the guide for the measured foreknowledge route and the
@@ -285,6 +290,7 @@ predicates. Neither proves that a referenced file decodes or a named entity exis
 ```powershell
 npx aegis inspect games\iso\levels\server-vault.scene.json --tick 0 --view world --limit 2 --offset 1 --resources summary --json
 npx aegis inspect games\platformer\levels\coyote-gap.scene.json --tick 175 --input games\platformer\play\coyote-gap.input --view ascii
+npx aegis inspect games\horror\levels\null-meridian.scene.json --input games\horror\play\null-meridian.input --view shot --subject responder --event horror.recorder.recovered --event-offset 197 --ticks 5100 --json
 ```
 
 World output distinguishes **total entities**, **matched entities** and **returned rows**.
@@ -293,6 +299,9 @@ the response, not the cost of simulating the preceding ticks.
 
 Semantic frames provide camera-relative visibility, projected positions and depth as data.
 ASCII views are useful spatial summaries; exact component state remains the authority.
+The [shot inspection](docs/api/agent-workbench.md#inspect-one-semantic-shot) above finds
+the Warden at tick 5015. Use `projection.renderScreen` to locate it on the **right** in the
+FPS renderer. This is a projection, not proof of lighting or pixel coverage.
 
 ### 4. Assert on gameplay, not just screenshots
 
@@ -395,7 +404,7 @@ and character cooking remain outside the Node-only engine and player runtime.
 | `aegis scaffold` | Generate a game, scene, tilemap, prefab or game-test starter.                 |
 | `aegis validate` | Validate scene, prefab, tilemap or presentation documents.                    |
 | `aegis run`      | Execute a headless simulation from a scene and optional input script.         |
-| `aegis inspect`  | Inspect world state, a semantic frame or an ASCII view at a tick.             |
+| `aegis inspect`  | Inspect a world, frame, ASCII view or named shot at a tick or event.          |
 | `aegis test`     | Discover and execute compiled gameplay specifications.                        |
 | `aegis record`   | Save a replay recording with input, seed, rate and state hashes.              |
 | `aegis replay`   | Re-execute a recording and report mismatches.                                 |
@@ -446,7 +455,9 @@ resource/prefab declarations, initialization, systems and observation providers.
 `poc/platformer.mjs`, `poc/iso.mjs`, `poc/fps.mjs` and `poc/horror.mjs` connect each game to its presentation.
 Engine packages never import the PoC games.
 
-The dev server hosts the simulation in Node and sends snapshots to a browser mirror.
+The dev server hosts the simulation in Node and sends [incremental frames](docs/api/live-input-clients.md#incremental-live-snapshots)
+to a browser mirror. The FPS floorplan supports [walkable layers](GAME-AUTHORING.md#29-fps-walk-over-and-under-a-bridge)
+so one path can pass above another.
 The static build runs the same simulation locally in the page and still renders through a
 detached mirror. Asynchronous asset loading, audio and view-only effects do not become
 authoritative gameplay inputs.
@@ -490,9 +501,9 @@ four demos. It is not yet a general-purpose production replacement for establish
 
 Important current boundaries: simplified mode-specific physics, no built-in multiplayer
 stack, no complete save-game product layer, no large-world streaming/native backend, and no
-production animation-graph or console-integration pipeline. Presentation currently omits
-dynamic shadows, postprocessing and external compression-decoder services. Loading requires
-supported local asset formats and a valid dependency closure.
+production animation-graph or console-integration pipeline. Dynamic shadows and postprocessing
+are opt-in through the [cinematic pipeline](docs/api/cinematic-presentation.md). Loading requires
+supported local asset formats and a valid dependency closure, without external decoder services.
 
 [Production roadmap](docs/production-roadmap.md) · [Project charter](CHARTER.md)
 

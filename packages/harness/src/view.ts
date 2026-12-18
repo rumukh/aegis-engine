@@ -6,8 +6,8 @@
  *
  * - {@link SemanticFrame} — a structured description of every entity the camera can see:
  *   its world position, its projected screen position, depth, layer, and whether it is
- *   occluded. This is the primary debugging surface for all three modes, and the exact data
- *   the renderer would draw. An agent reads it to answer "is the enemy on screen, and where?"
+ *   occluded. This is a semantic projection, not a test of rendered pixels or model geometry.
+ *   An agent reads it to answer "is the enemy on screen, and where?"
  * - {@link AsciiView} — a deterministic character-grid rasterisation for the 2D modes
  *   (platformer, iso). An agent reads it to *see the level* in text.
  *
@@ -56,9 +56,11 @@ export interface VisibleEntity {
   name?: string;
   /** Marker components present on the entity, for filtering ("Player", "Enemy", …). */
   tags: readonly string[];
-  /** World-space position (from `Transform`). */
+  /** World-space position of the entity root (from `Transform` in FPS). */
   world: Vec3;
-  /** Projected position in the virtual viewport. */
+  /** Optional world-space point used instead of the root for projection and occlusion. */
+  focusPoint?: Vec3;
+  /** Projected position of `focusPoint` (otherwise `world`) in the virtual viewport. */
   screen: ScreenPos;
   /** Distance from the camera along its view direction; used for sort/occlusion. */
   depth: number;

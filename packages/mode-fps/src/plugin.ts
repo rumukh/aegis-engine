@@ -10,6 +10,7 @@ import type { Schedule, World } from '@aegis/core';
 import type { ModePlugin } from '@aegis/harness';
 import { FPS_COMPONENTS } from './components.js';
 import { FPS_COLLISION, FPS_FLOORPLAN, extrudeFloorplan } from './geometry.js';
+import { assertValidSpans, spanFields } from './spans.js';
 import { FPS_SYSTEMS, HITSCAN_HIT, HITSCAN_MISS, WEAPON_FIRED } from './systems.js';
 import { FpsViewProvider } from './view.js';
 
@@ -25,8 +26,18 @@ export function fpsSchedule(): Schedule {
  */
 export function initFloorplan(world: World): void {
   const spec = world.getResource(FPS_FLOORPLAN);
-  if (spec === undefined || spec.width === 0 || spec.height === 0) return;
-  world.setResource(FPS_COLLISION, extrudeFloorplan(spec));
+  if (spec !== undefined && spec.width !== 0 && spec.height !== 0) {
+    world.setResource(FPS_COLLISION, extrudeFloorplan(spec));
+    return;
+  }
+  // A scene may supply a collision grid directly instead of a floorplan.
+  const grid = world.getResource(FPS_COLLISION);
+  if (grid !== undefined) {
+    for (const [i, cell] of grid.cells.entries()) {
+      if (cell.spans !== undefined)
+        assertValidSpans(cell, `resources["fps.collision"].cells[${i}].spans`);
+    }
+  }
 }
 
 /** Authored resource vocabulary, shared by the mode and composed game plugins. */
@@ -45,7 +56,7 @@ export const FPS_RESOURCES = [
       fields: {
         ...dimensions,
         rows: { array: 'string' },
-        legend: { record: { fields: tile, optional: flags } },
+        legend: { record: { fields: tile, optional: { ...flags, ...spanFields } } },
       },
     },
   },
@@ -54,7 +65,7 @@ export const FPS_RESOURCES = [
     schema: {
       fields: {
         ...dimensions,
-        cells: { array: { fields: { ...tile, ...flags, key: 'string' } } },
+        cells: { array: { fields: { ...tile, ...flags, key: 'string' }, optional: spanFields } },
       },
     },
   },

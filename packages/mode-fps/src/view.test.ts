@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createWorld, Name, QUAT_IDENTITY, Transform } from '@aegis/core';
 import type { World } from '@aegis/core';
 import { FpsCamera, LookState } from './components.js';
-import { FPS_COLLISION, extrudeFloorplan } from './geometry.js';
+import { FPS_COLLISION, cellAtWorld, extrudeFloorplan } from './geometry.js';
 import type { FloorplanSpec } from './geometry.js';
 import { FpsViewProvider } from './view.js';
 
@@ -98,5 +98,109 @@ describe('FpsViewProvider.semanticFrame — entity handles', () => {
   it('omits the camera entity itself (first person sees no self)', () => {
     const { frame } = scene(0, 0, { x: 5, y: 1.6, z: 8 });
     expect(frame.entities.every((e) => e.name === 'beacon')).toBe(true);
+  });
+});
+
+describe('FpsViewProvider semantic focus', () => {
+  it('uses the opted-in point for framing, depth order and ASCII without moving the root', () => {
+    const root = { x: 4, y: 0, z: 5 };
+    const { world, beacon } = scene(0, 0, root);
+    expect(beacon).toBeUndefined();
+    world.spawn(Name({ value: 'other' }), Transform({ position: { x: 5, y: 1.6, z: 5.5 } }));
+    const before = world.hash();
+    const stock = new FpsViewProvider().semanticFrame(world);
+    const point = { x: 4, y: 1.6, z: 6 };
+    const provider = new FpsViewProvider((view) =>
+      view.get(Name).value === 'beacon' ? { point } : undefined,
+    );
+    const frame = provider.semanticFrame(world);
+    expect(frame.entities).toEqual([
+      stock.entities[0],
+      expect.objectContaining({
+        name: 'beacon',
+        world: root,
+        focusPoint: point,
+        depth: 2,
+        screen: { x: 160, y: 90 },
+      }),
+    ]);
+    expect(frame.entities[1]!.focusPoint).not.toBe(point);
+    expect(provider.asciiView(world)?.rows.join('')).toContain('B');
+    expect(provider.semanticFrame(world)).toEqual(frame);
+    expect(world.hash()).toBe(before);
+  });
+
+  it('tests the grid ray to the focus, clearing a low wall but not a full-height one', () => {
+    const { world } = scene(0, 0, { x: 4, y: 0, z: 8 });
+    const wall = cellAtWorld(world.getResource(FPS_COLLISION)!, 4, 6);
+    wall.solid = true;
+    wall.ceil = 1.2;
+    const provider = new FpsViewProvider(() => ({ point: { x: 4, y: 1.6, z: 8 } }));
+    expect(new FpsViewProvider().semanticFrame(world).entities[0]?.occluded).toBe(true);
+    expect(provider.semanticFrame(world).entities[0]).toMatchObject({
+      occluded: false,
+      visibleFraction: 1,
+    });
+    wall.ceil = 4;
+    expect(provider.semanticFrame(world).entities[0]).toMatchObject({
+      occluded: true,
+      visibleFraction: 0,
+    });
+    expect(provider.asciiView(world)?.rows.join('')).not.toContain('B');
+  });
+
+  it('keeps a clipped explicit rectangle, not an offscreen point or inferred size', () => {
+    const point = { x: 5.5, y: 1.6, z: 5 };
+    const { world, beacon } = scene(0, 0, point);
+    expect(beacon).toBeUndefined();
+    expect(new FpsViewProvider(() => ({ point })).semanticFrame(world).entities).toEqual([]);
+    const sized = (width: number) =>
+      new FpsViewProvider(() => ({ point, size: { width, height: 1 } })).semanticFrame(world);
+    const frame = sized(0.5);
+    const row = frame.entities[0]!;
+    expect(row.screen.x).toBeGreaterThan(frame.viewport.width);
+    expect(row.screen.x - row.bounds!.width / 2).toBeLessThan(frame.viewport.width);
+    expect(row.bounds!.height).toBeCloseTo(2 * row.bounds!.width);
+    expect(row.visibleFraction).toBeGreaterThan(0);
+    expect(row.visibleFraction).toBeLessThan(0.5);
+    expect(sized(0.1).entities).toEqual([]);
+  });
+
+  it('reports the visible upper third when a low wall hides the centre of a bounded subject', () => {
+    const point = { x: 4, y: 1.6, z: 8 };
+    const { world } = scene(0, 0, point);
+    const wall = cellAtWorld(world.getResource(FPS_COLLISION)!, 4, 6);
+    wall.solid = true;
+    wall.ceil = 1.6;
+    const provider = new FpsViewProvider(() => ({ point, size: { width: 1, height: 1.8 } }));
+    const row = () => provider.semanticFrame(world).entities[0];
+    expect(new FpsViewProvider().semanticFrame(world).entities[0]?.occluded).toBe(true);
+    expect(row()).toMatchObject({ occluded: false, visibleFraction: 1 / 3 });
+    wall.ceil = 4;
+    expect(row()).toMatchObject({ occluded: true, visibleFraction: 0 });
+    wall.solid = false;
+    expect(row()).toMatchObject({ occluded: false, visibleFraction: 1 });
+  });
+
+  it.each([3, 4.05])('does not promote a focus behind the near plane at z=%s', (z) => {
+    const { world, beacon } = scene(0, 0, { x: 4, y: 1.6, z: 8 });
+    expect(beacon).toBeDefined();
+    const point = { x: 4, y: 1.6, z };
+    const provider = new FpsViewProvider(() => ({ point, size: { width: 5, height: 5 } }));
+    expect(provider.semanticFrame(world).entities).toEqual([]);
+    expect(provider.semanticFrame(world, { includeOffscreen: true }).entities[0]).toMatchObject({
+      focusPoint: point,
+      depth: z - 4,
+      bounds: { width: 0, height: 0 },
+    });
+  });
+
+  it('rejects invalid focus data rather than silently culling the subject', () => {
+    const point = { x: 4, y: 1.6, z: 8 };
+    const { world } = scene(0, 0, point);
+    const badPoint = new FpsViewProvider(() => ({ point: { ...point, y: NaN } }));
+    const badSize = new FpsViewProvider(() => ({ point, size: { width: 0, height: 1 } }));
+    expect(() => badPoint.semanticFrame(world)).toThrow(/focus point.*finite/);
+    expect(() => badSize.semanticFrame(world)).toThrow(/focus size.*positive/);
   });
 });

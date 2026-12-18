@@ -1,7 +1,13 @@
 import { setImmediate as settle } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { platformerPlugin } from '@aegis/mode-platformer';
-import type { EventLine, FrameResponse } from '../protocol.js';
+import { PlatformerCollision, platformerPlugin } from '@aegis/mode-platformer';
+import type {
+  EventLine,
+  FrameDelta,
+  FrameRequest,
+  FrameResponse,
+  FrameWireResponse,
+} from '../protocol.js';
 import type { PresentationManifest, ResolvedPresentation } from '../presentation/schema.js';
 import type { AssetLoadOptions } from '../presentation/assets.js';
 import { runtimeLoaders, runtimeManifest } from '../presentation/runtime-test-utils.js';
@@ -182,7 +188,7 @@ function takeRequest(endpoint: string): PendingRequest {
   return requests.splice(index, 1)[0]!;
 }
 
-async function answer(request: PendingRequest, value: FrameResponse): Promise<void> {
+async function answer(request: PendingRequest, value: FrameWireResponse): Promise<void> {
   request.resolve(new Response(JSON.stringify(value)));
   await settle();
 }
@@ -469,6 +475,44 @@ describe('dev-client controller polling', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it('does not resubmit unchanged cinematic work over a pending receipt, but still collects inputs and draws changes', async () => {
+    const pad = virtualGamepad();
+    vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+    await start(true, response(0, 0), {
+      ...manifest,
+      pipeline: { toneMapping: 'aces' },
+    });
+    await display();
+    const pending = takeRequest('frame');
+    pad.buttons[0]!.value = 1;
+    await display();
+    pad.buttons[0]!.value = 0;
+    await display();
+    expect(cinematic.render).toHaveBeenCalledOnce();
+    expect(debug().timings().reusedFrames).toBe(2);
+    globalEvents.dispatchEvent(new Event('resize'));
+    await display();
+    expect(cinematic.render).toHaveBeenCalledTimes(2);
+    const update = vi.fn();
+    const remove = debug().adapter.presentation!.addEffect({
+      update,
+      reset: vi.fn(),
+      dispose: vi.fn(),
+    });
+    await display();
+    remove();
+    expect(update).toHaveBeenCalledOnce();
+    expect(cinematic.render).toHaveBeenCalledTimes(3);
+    expect(requests).toHaveLength(0);
+    await answer(pending, response(0, 0));
+    await display();
+    expect(cinematic.render).toHaveBeenCalledTimes(4);
+    expect(JSON.parse(takeRequest('frame').body!).input).toMatchObject({
+      pressed: ['Jump'],
+      released: ['Jump'],
+    });
+  });
+
   it('captures a press/release between exchanges while the preceding HTTP frame is in flight', async () => {
     const pad = virtualGamepad();
     vi.stubGlobal('navigator', { getGamepads: () => [pad] });
@@ -516,6 +560,172 @@ describe('dev-client controller polling', () => {
     const resumed: { input: InputPacket } = JSON.parse(takeRequest('frame').body!);
     expect(resumed.input).toMatchObject({ held: [], pressed: [] });
   });
+});
+
+describe('live resource frames', () => {
+  async function pendingFrame(base: string | null, tick: number) {
+    await display();
+    const request = takeRequest('frame');
+    const { input, client } = JSON.parse(request.body!) as FrameRequest;
+    expect(client?.resourceBase).toBe(base);
+    const full = response(tick, 0);
+    full.inputStatus = {
+      role: 'observing',
+      accepted: false,
+      reason: 'observing',
+      lastSeq: input.seq,
+    };
+    return { request, full };
+  }
+
+  async function keyframe(tick: number) {
+    const { request, full } = await pendingFrame(null, tick);
+    await answer(request, { ...full, resourceVersion: 'base' });
+    await debug().ready;
+  }
+
+  async function delta(version: string, tick: number) {
+    const { request, full } = await pendingFrame(version, tick);
+    const { snapshot, ...feedback } = full;
+    const { resources: _resources, ...snapshotDelta } = snapshot;
+    const reply: FrameDelta = { ...feedback, resourceVersion: version, snapshotDelta };
+    return { request, reply };
+  }
+
+  const patch = {
+    base: 'base',
+    resource: PlatformerCollision.id,
+    field: 'solid',
+    entries: [[0, true]],
+  } as const;
+
+  it('negotiates the applied version, never borrows the mirror and drops old deltas after restart', async () => {
+    await launch(manifest);
+    await keyframe(0);
+    const grid = () => debug().world.getResource(PlatformerCollision)!;
+    expect(grid().solid[0]).toBe(false);
+    grid().tileSize = 999;
+    const changed = await delta('base', 1);
+    const wire = {
+      ...changed.reply,
+      resourceVersion: 'open',
+      resourcePatch: patch,
+      events: [{ type: 'opened', tick: 0, sequence: 0, data: { label: 'caf\u00e9' } }],
+    };
+    await answer(changed.request, wire);
+    expect(debug().timings().exchangeBytes).toBe(Buffer.byteLength(JSON.stringify(wire)));
+    expect(grid().tileSize).toBe(1);
+    expect(grid().solid[0]).toBe(true);
+    expect(elements.get('hud-progress')?.textContent).toBe('1 / 1 complete');
+    const warm = await delta('open', 2);
+    await answer(warm.request, warm.reply);
+    expect(grid().solid[0]).toBe(true);
+
+    const delayed = await delta('open', 3);
+    dom.dispatch('keydown', keyEvent('KeyR'));
+    await answer(takeRequest('control'), response(0, 1));
+    await answer(delayed.request, delayed.reply);
+    expect(debug().tick()).toBe(0);
+    expect(grid().solid[0]).toBe(false);
+    expect(debug().timings().exchangeErrors).toBe(0);
+    const fresh = await pendingFrame(null, 0);
+    await answer(fresh.request, { ...fresh.full, generation: 1 });
+  });
+
+  it('keeps older frame events but never acknowledges resources skipped behind a newer control', async () => {
+    await launch(manifest);
+    await keyframe(0);
+    const older = await delta('base', 1);
+    dom.dispatch('keydown', keyEvent('Period'));
+    await answer(takeRequest('control'), response(3, 0));
+    await answer(older.request, {
+      ...older.reply,
+      resourceVersion: 'open',
+      resourcePatch: patch,
+      events: [{ type: 'opened', tick: 0, sequence: 0 }],
+    });
+    expect(debug().tick()).toBe(3);
+    expect(debug().world.getResource(PlatformerCollision)!.solid[0]).toBe(false);
+    expect(elements.get('hud-progress')?.textContent).toBe('1 / 1 complete');
+    const next = await pendingFrame('base', 4);
+    await answer(next.request, next.full);
+    expect(debug().tick()).toBe(4);
+  });
+
+  it('recovers a lost door event from history without replaying earlier cues', async () => {
+    await launch(manifest);
+    await keyframe(0);
+    const first = await delta('base', 1);
+    const seen = { type: 'ping', tick: 0, sequence: 0 };
+    await answer(first.request, { ...first.reply, events: [seen] });
+    const lost = await delta('base', 2);
+    lost.request.reject(new Error('Dropped after the server drained events'));
+    await settle();
+    const recovery = await pendingFrame(null, 3);
+    expect(JSON.parse(recovery.request.body!).presentationGeneration).toBeNull();
+    const missed = { type: 'opened', tick: 1, sequence: 1 };
+    await answer(recovery.request, {
+      ...recovery.full,
+      resourceVersion: 'fresh',
+      eventHistory: [seen, missed],
+      events: [],
+    });
+    expect(elements.get('hud-progress')?.textContent).toBe('1 / 1 complete');
+    expect(debug().timings().firstExchangeFailure?.message).toContain('Dropped');
+    const presented = vi.spyOn(debug().adapter.presentation!, 'present');
+    const warm = await delta('fresh', 4);
+    expect(JSON.parse(warm.request.body!).presentationGeneration).toBe(0);
+    expect(presented).toHaveBeenLastCalledWith(expect.objectContaining({ events: [missed] }));
+    expect(debug().adapter.presentation?.stats().effects.active).toBe(1);
+    // After page-record eviction the next keyframe may include already consumed events.
+    const fresh = { type: 'ping', tick: 3, sequence: 2 };
+    await answer(warm.request, {
+      ...response(4, 0, [seen, missed, fresh]),
+      resourceVersion: 'renewed',
+      inputStatus: warm.reply.inputStatus,
+    });
+    await display(false);
+    expect(presented).toHaveBeenLastCalledWith(expect.objectContaining({ events: [fresh] }));
+    presented.mockRestore();
+  });
+
+  it.each(['base', 'sequence', 'entries', 'missing patch', 'snapshot'])(
+    'rejects a corrupt %s without publishing the delta, then retries a passive barrier on a full frame',
+    async (fault) => {
+      await launch(manifest);
+      await keyframe(0);
+      const before = debug().world.snapshot();
+      const synchronized = vi.fn();
+      void debug().sync().then(synchronized);
+      const { request, reply } = await delta('base', 1);
+      reply.resourceVersion = 'open';
+      reply.resourcePatch = patch;
+      if (fault === 'base') reply.resourcePatch = { ...patch, base: 'foreign' };
+      if (fault === 'sequence') reply.inputStatus!.lastSeq--;
+      if (fault === 'entries')
+        reply.resourcePatch = {
+          ...patch,
+          entries: [
+            [0, true],
+            [0, false],
+          ],
+        };
+      if (fault === 'missing patch') delete reply.resourcePatch;
+      if (fault === 'snapshot')
+        reply.snapshotDelta = { ...reply.snapshotDelta, allocator: { slots: [], free: [] } };
+      await answer(request, reply);
+      expect(debug().timings()).toMatchObject({
+        exchangeErrors: 1,
+        firstExchangeFailure: { stage: 'response', tick: 0 },
+      });
+      expect(debug().world.snapshot()).toEqual(before);
+      expect(synchronized).not.toHaveBeenCalled();
+      await keyframe(2);
+      await display(false);
+      expect(synchronized).toHaveBeenCalledOnce();
+      expect(debug().tick()).toBe(2);
+    },
+  );
 });
 
 describe('dev-client synchronization', () => {

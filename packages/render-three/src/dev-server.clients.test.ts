@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { fpsPlugin } from '@aegis/mode-fps';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FPS_COLLISION, FPS_FLOORPLAN, fpsPlugin } from '@aegis/mode-fps';
 import { parseInputScript, runScene } from '@aegis/harness';
 import { BINDINGS } from './bindings.js';
 import { startDevServer } from './dev-server.js';
 import type { DevServer } from './dev-server.js';
-import type { FrameResponse } from './protocol.js';
+import { frameSnapshot } from './frame-resources.js';
+import type { FrameResourceBase } from './frame-resources.js';
+import type { FrameResponse, FrameWireResponse } from './protocol.js';
 import { FPS_SCENE } from './testing/scenes.js';
 
 let server: DevServer | undefined;
@@ -57,6 +59,141 @@ async function frame(
   expect(result.status).toBe(200);
   return result.json() as Promise<FrameResponse>;
 }
+
+describe('named resource frame transport', () => {
+  async function poll(
+    id: string,
+    seq: number,
+    resourceBase: string | null,
+    generation: number | null = 0,
+  ): Promise<FrameWireResponse> {
+    const reply = await request({
+      client: { id, claim: false, generation, resourceBase },
+      input: { seq },
+      presentationGeneration: generation,
+    });
+    expect(reply.status).toBe(200);
+    return reply.json();
+  }
+
+  function check(
+    reply: FrameWireResponse,
+    seq: number,
+    base?: FrameResourceBase,
+  ): FrameResourceBase {
+    if (reply.resourceVersion === undefined || reply.generation === undefined)
+      throw new Error('Expected a negotiated frame');
+    const snapshot = frameSnapshot(reply, base, seq);
+    expect(snapshot).toEqual(server!.session('test')!.snapshot());
+    return {
+      generation: reply.generation,
+      version: reply.resourceVersion,
+      resources: snapshot.resources,
+    };
+  }
+
+  it('detects same-tick replacement and nested cell edits, falling back for changes outside the array', async () => {
+    const host = await start();
+    const first = check(await poll('page', 1, null, null), 1);
+    const world = host.session('test')!.world;
+    const grid = world.getResource(FPS_COLLISION)!;
+    const index = grid.cells.findIndex((cell) => !cell.solid);
+    const cell = { ...grid.cells[index]!, spans: [{ bottom: 2, top: 2.5 }] };
+    grid.cells[index] = cell;
+    const replaced = await poll('page', 2, first.version);
+    expect(replaced).toMatchObject({ tick: 0, resourcePatch: { entries: [[index, cell]] } });
+    const second = check(replaced, 2, first);
+    cell.spans[0]!.top = 3;
+    const nested = await poll('page', 3, second.version);
+    expect(nested).toMatchObject({ tick: 0, resourcePatch: { entries: [[index, cell]] } });
+    const third = check(nested, 3, second);
+    expect(second.resources).not.toEqual(third.resources);
+
+    cell.floor = -1;
+    Object.assign(world.getResource(FPS_FLOORPLAN)!.legend['.']!, { spans: cell.spans });
+    const multiple = await poll('page', 4, third.version);
+    expect(multiple).toHaveProperty('snapshot');
+    const fourth = check(multiple, 4, third);
+    grid.cells.push(cell);
+    const resized = await poll('page', 5, fourth.version);
+    expect(resized).toHaveProperty('snapshot');
+    check(resized, 5, fourth);
+  });
+
+  it('resynchronizes lost changes, foreign bases, evictions and restarts without perturbing other pages', async () => {
+    const host = await start();
+    const a = check(await poll('a', 1, null, null), 1);
+    const foreign = await poll('b', 1, a.version);
+    expect(foreign).toHaveProperty('snapshot');
+    const b = check(foreign, 1);
+    const session = host.session('test')!;
+    session.world.getResource(FPS_COLLISION)!.cells.find((cell) => cell.door)!.solid = false;
+    const dropped = await poll('a', 2, a.version);
+    expect(dropped).toHaveProperty('resourcePatch');
+    const recovered = await poll('a', 3, a.version);
+    expect(recovered).toHaveProperty('snapshot');
+    const latest = check(recovered, 3);
+    const other = await poll('b', 2, b.version);
+    expect(other).toHaveProperty('resourcePatch');
+    check(other, 2, b);
+    session.world.events.emit('opened', {});
+    expect(await poll('a', 2, a.version)).toMatchObject({
+      inputStatus: { reason: 'stale' },
+      events: [],
+    });
+    const warm = await poll('a', 4, latest.version);
+    expect(warm).toHaveProperty('snapshotDelta');
+    expect(warm.events).toMatchObject([{ type: 'opened', sequence: 0 }]);
+    check(warm, 4, latest);
+
+    now = 61;
+    const renewed = await poll('a', 5, latest.version);
+    expect(renewed).toHaveProperty('snapshot');
+    const beforeRestart = check(renewed, 5);
+    const restart = await fetch(`${host.url}/api/test/control`, {
+      method: 'POST',
+      body: JSON.stringify({ command: 'restart' }),
+    });
+    expect(await restart.json()).toMatchObject({
+      snapshot: session.snapshot(),
+      hash: session.hash(),
+    });
+    const reset = await poll('a', 6, beforeRestart.version);
+    expect(reset).toMatchObject({ snapshot: { tick: 0 }, generation: 1, eventHistory: [] });
+    check(reset, 6);
+    expect(await frame('a', 7, false, {}, 1)).not.toHaveProperty('resourceVersion');
+  });
+
+  it('rejects malformed negotiation before stepping and retains invalid-live-state diagnostics on a warm poll', async () => {
+    const host = await start();
+    const base = check(await poll('page', 1, null), 1);
+    now = 0.1;
+    for (const resourceBase of ['', 'a'.repeat(65), 1, {}]) {
+      const reply = await request({
+        input: { seq: 2 },
+        client: { id: 'page', generation: 0, claim: true, resourceBase },
+      });
+      expect(reply.status).toBe(400);
+      expect(await reply.text()).toContain('resourceBase');
+    }
+    const session = host.session('test')!;
+    expect(session.tick).toBe(0);
+    expect((await poll('page', 2, base.version)).inputStatus?.reason).toBe('observing');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      session.world.getResource(FPS_COLLISION)!.cells[0]!.floor = NaN;
+      const bad = await request({
+        input: { seq: 3 },
+        client: { id: 'page', generation: 0, claim: false, resourceBase: base.version },
+      });
+      expect(bad.status).toBe(500);
+      expect(await bad.text()).toContain('fps.collision.cells[0].floor');
+      expect(error).toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
 
 describe('shared live host browser clients', () => {
   it.each([false, true])(

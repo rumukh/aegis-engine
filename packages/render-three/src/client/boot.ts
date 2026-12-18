@@ -2,7 +2,7 @@
  * The page entry point: render the simulation a human is playing.
  *
  * The loop is deliberately one-way. Every displayed frame the page posts the human's input and
- * receives a `WorldSnapshot`; it rebuilds a **local, throwaway** `World` from that JSON and hands
+ * reconstructs a full `WorldSnapshot`; it rebuilds a **local, throwaway** `World` and hands
  * it to the render adapter. The simulation lives in the dev-server process and is stepped there
  * on a fixed timestep — the page cannot reach it, and the renderer cannot write to it.
  *
@@ -15,8 +15,10 @@ import { createWorld } from '@aegis/core';
 import type { GameMode, World, WorldSnapshot } from '@aegis/core';
 import type { RenderAdapter } from '../adapter.js';
 import { BINDINGS } from '../bindings.js';
-import type { BootConfig, ControlCommand, FrameResponse } from '../protocol.js';
+import type { BootConfig, ControlCommand, FrameResponse, FrameWireResponse } from '../protocol.js';
 import { assertEventHistory } from '../protocol.js';
+import { frameSnapshot } from '../frame-resources.js';
+import type { FrameResourceBase } from '../frame-resources.js';
 import { createInputCollector } from '../input.js';
 import type { SessionCommand } from './input.js';
 import { gamepadCursor, gamepadStatus } from './gamepad-cursor.js';
@@ -37,6 +39,8 @@ import { PresentationHost } from './presentation-host.js';
 export interface FrameTimings {
   /** Animation frames observed since boot. */
   frames: number;
+  /** Callbacks that polled input but reused an already drawn cinematic frame during an exchange. */
+  reusedFrames: number;
   /** Snapshots applied since boot. Fewer than `frames` once render and exchange are decoupled. */
   snapshots: number;
   /** Milliseconds between the last two animation frames. */
@@ -182,11 +186,11 @@ async function postJson<T>(
     throw new Error(
       `${url} responded ${response.status}: ${(await response.text()).slice(0, 600)}`,
     );
-  // Read the text rather than `response.json()` so the payload size is a measured fact: the
-  // whole world crosses this wire every frame, and nothing else in the page can see how big it is.
+  // Count actual UTF-8 JSON bytes on the wire, not the reconstructed snapshot.
   const text = await response.text();
   progress?.('parse', response.status);
-  return { value: JSON.parse(text) as T, bytes: text.length };
+  const bytes = /\P{ASCII}/u.test(text) ? new TextEncoder().encode(text).byteLength : text.length;
+  return { value: JSON.parse(text) as T, bytes };
 }
 
 /** Boot the renderer for one game. Called by the served page. */
@@ -228,6 +232,7 @@ export function boot(config: BootConfig): void {
           .map((value) => value.toString(16).padStart(8, '0'))
           .join('-');
   let inputGeneration: number | null = null;
+  let resourceBase: FrameResourceBase | undefined;
   let claimInput = false;
   let inFlight = false;
   let exchangeTask: ReturnType<typeof globalThis.setTimeout> | undefined;
@@ -241,6 +246,8 @@ export function boot(config: BootConfig): void {
   let pauseBarrier: Promise<void> | undefined;
   let generation = 0;
   let hydratedGeneration: number | null = null;
+  let nextEventSequence = 0;
+  let recoverEvents = false;
   let stopped = false;
   let animationFrame = 0;
   let framesThisSecond = 0;
@@ -276,6 +283,7 @@ export function boot(config: BootConfig): void {
   /** Mutable accumulator behind {@link AegisDebugHandle.timings}. */
   const timings: FrameTimings = {
     frames: 0,
+    reusedFrames: 0,
     snapshots: 0,
     gap: 0,
     meanGap: 0,
@@ -302,6 +310,7 @@ export function boot(config: BootConfig): void {
   const syncSamples: number[] = [];
   const renderSamples: number[] = [];
   let renderedGeneration = -1;
+  let renderedSnapshot = -1;
   const hudSamples: number[] = [];
   const exchangeSamples: number[] = [];
   /** Append to a bounded ring, dropping the oldest. Never allocates a new array. */
@@ -410,7 +419,7 @@ export function boot(config: BootConfig): void {
     onGamepadSample: gamepadStatus(),
   });
 
-  const applySnapshot = (snapshot: WorldSnapshot): void => {
+  const applySnapshot = (snapshot: WorldSnapshot, incremental: boolean): void => {
     const t0 = performance.now();
     try {
       mirror.restore(snapshot);
@@ -424,6 +433,8 @@ export function boot(config: BootConfig): void {
       }
       lastTick = snapshot.tick;
     } catch (error) {
+      // Restore is atomic. A broken delta can recover on a keyframe without remounting.
+      if (incremental && mounted) throw error;
       stopped = true;
       globalThis.cancelAnimationFrame(animationFrame);
       host.fail(error);
@@ -432,21 +443,24 @@ export function boot(config: BootConfig): void {
   };
 
   const acceptResponse = (
-    response: FrameResponse,
+    response: FrameWireResponse,
     fallbackGeneration: number,
     source: 'frame' | 'control',
+    requestSequence?: number,
   ): boolean => {
     const incomingGeneration = response.generation ?? fallbackGeneration;
     if (stopped || incomingGeneration < generation) return false;
+    const snapshot = frameSnapshot(response, resourceBase, requestSequence);
     const needsHistory =
       config.presentation !== undefined && hydratedGeneration !== incomingGeneration;
     let history: FrameResponse['eventHistory'];
-    if (source === 'frame' && needsHistory) {
+    let events = response.events;
+    if (source === 'frame' && (needsHistory || recoverEvents)) {
       if (response.eventHistory === undefined)
         throw new Error(
           '[aegis] The frame omitted required presentation history; retrying hydration.',
         );
-      if (response.tick !== response.snapshot.tick)
+      if (response.tick !== snapshot.tick)
         throw new Error('[aegis] Presentation history and snapshot ticks disagree.');
       assertEventHistory(response.eventHistory, response.tick);
       let boundary = response.eventHistory.length;
@@ -464,10 +478,24 @@ export function boot(config: BootConfig): void {
         // A cold page is silent; a continuing page retains new-generation live feedback.
         boundary = first;
       }
-      history = response.eventHistory.slice(0, boundary);
+      if (needsHistory) history = response.eventHistory.slice(0, boundary);
+      else {
+        // A lost delta can also have drained this page's door/HUD events on the server.
+        if (nextEventSequence > response.eventHistory.length)
+          throw new Error('[aegis] Recovery history ends before the last applied event.');
+        events = response.eventHistory.slice(nextEventSequence);
+      }
+    } else if (response.resourceVersion !== undefined && events.length > 0) {
+      // An expired page record starts its server cursor at zero, not at the page's last receipt.
+      const first = events[0]!.sequence;
+      if (first !== undefined && first < nextEventSequence)
+        events = events.slice(nextEventSequence - first);
     }
     if (incomingGeneration > generation) {
       generation = incomingGeneration;
+      resourceBase = undefined;
+      nextEventSequence = 0;
+      recoverEvents = false;
       collector.clear();
       host.reset(generation);
       claimInput = false;
@@ -475,9 +503,15 @@ export function boot(config: BootConfig): void {
     }
     // Control and frame replies can arrive in either order within the same generation.
     if (response.tick >= lastTick) {
+      applySnapshot(snapshot, 'snapshotDelta' in response);
       paused = response.paused;
       collector.setPaused(paused);
-      applySnapshot(response.snapshot);
+      // Controls never advance this stream. A delayed frame can still use its original base.
+      if (source === 'frame')
+        resourceBase =
+          response.resourceVersion === undefined
+            ? undefined
+            : { version: response.resourceVersion, generation, resources: snapshot.resources };
     }
     inputGeneration = generation;
     if (response.inputStatus !== undefined) host.inputStatus(response.inputStatus);
@@ -487,7 +521,15 @@ export function boot(config: BootConfig): void {
       hydratedGeneration = generation;
     }
     // An older frame can still carry events that a newer non-draining control reply omitted.
-    host.receive(response.events, generation);
+    host.receive(events, generation);
+    if (source === 'frame') {
+      nextEventSequence = Math.max(
+        nextEventSequence,
+        history?.length ?? 0,
+        (events.at(-1)?.sequence ?? -1) + 1,
+      );
+      recoverEvents = false;
+    }
     if (config.presentation === undefined || hydratedGeneration === generation) {
       host.mounted();
       host.connection();
@@ -508,6 +550,7 @@ export function boot(config: BootConfig): void {
     let activeLevels = false;
     claimInput = false;
     let requestSequence: number | undefined;
+    let received = false;
     let stage: 'request' | 'body' | 'parse' | 'response' = 'request';
     let responseStatus: number | undefined;
     const profile = { longestRenderMs: 0 };
@@ -529,14 +572,19 @@ export function boot(config: BootConfig): void {
             (previousLevels !== '' && levels !== previousLevels)));
       previousLevels = levels;
       for (const waiter of settling) waiter.needsInput ||= freshInput || activeLevels;
-      const { value: response, bytes } = await postJson<FrameResponse>(
+      const { value: response, bytes } = await postJson<FrameWireResponse>(
         `${config.api}/frame`,
         {
           input: packet,
-          client: { id: clientId, claim, generation: inputGeneration },
+          client: {
+            id: clientId,
+            claim,
+            generation: inputGeneration,
+            resourceBase: resourceBase?.version ?? null,
+          },
           ...(config.presentation === undefined
             ? {}
-            : { presentationGeneration: hydratedGeneration }),
+            : { presentationGeneration: recoverEvents ? null : hydratedGeneration }),
         },
         (nextStage, status) => {
           stage = nextStage;
@@ -555,7 +603,8 @@ export function boot(config: BootConfig): void {
         (response.generation ?? requestGeneration) === requestGeneration &&
         response.inputStatus?.accepted === true &&
         response.inputStatus.lastSeq === requestSequence;
-      const current = acceptResponse(response, requestGeneration, 'frame');
+      const current = acceptResponse(response, requestGeneration, 'frame', requestSequence);
+      received = true;
       if ((freshInput || activeLevels) && resetBeforeReply) {
         // A proven lifecycle reset cancels the barrier, not the successful HTTP exchange.
         for (const waiter of settling)
@@ -582,6 +631,10 @@ export function boot(config: BootConfig): void {
         else presentationWaiters.push({ waiter, generation, tick: lastTick });
       }
     } catch (error) {
+      if (!received) {
+        if (resourceBase !== undefined && config.presentation !== undefined) recoverEvents = true;
+        resourceBase = undefined;
+      }
       timings.exchange = performance.now() - started;
       timings.exchangeErrors++;
       timings.firstExchangeFailure ??= {
@@ -665,6 +718,12 @@ export function boot(config: BootConfig): void {
       startExchange();
       return;
     }
+    // A second submission of the same heavyweight frame can block the HTTP body reader
+    // behind queued GPU work. Keep sampling controls, but let that receipt make progress.
+    if (inFlight && renderedSnapshot === timings.snapshots && host.canReuseWorldFrame) {
+      timings.reusedFrames++;
+      return;
+    }
 
     const t1 = performance.now();
     try {
@@ -681,6 +740,7 @@ export function boot(config: BootConfig): void {
     try {
       host.render();
       renderedGeneration = generation;
+      renderedSnapshot = timings.snapshots;
     } catch (error) {
       stopped = true;
       globalThis.cancelAnimationFrame(animationFrame);

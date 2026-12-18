@@ -256,6 +256,109 @@ describe('aegis inspect', () => {
     expect(r.out).toContain('# ascii');
     expect(r.out).toContain('@');
   });
+
+  describe('--view shot', () => {
+    const shot = ['inspect', 'level.scene.json', '--view', 'shot', '--subject', 'hero'];
+    const event = ['--event', 'enemy.killed', '--ticks', '4', '--input', 'walk.input'];
+
+    it('handles signed offsets at both boundaries and does not invent 2D occlusion', async () => {
+      const dir = makeDir();
+      for (const [offset, tick] of [
+        ['-1', 0],
+        ['0', 1],
+        ['3', 4],
+      ] as const) {
+        const result = await cli([...shot, ...event, '--event-offset', offset, '--json'], dir);
+        expect(result.code, result.err).toBe(0);
+        const direct = await cli(
+          [
+            'inspect',
+            'level.scene.json',
+            '--input',
+            'walk.input',
+            '--tick',
+            String(tick),
+            '--json',
+          ],
+          dir,
+        );
+        expect(JSON.parse(result.out)).toMatchObject({
+          tick,
+          hash: JSON.parse(direct.out).hash,
+          status: 'visible',
+          projection: { occluded: null, visibleFraction: null, renderScreen: null },
+          event: { type: 'enemy.killed', tick: 1, offset: Number(offset) },
+        });
+      }
+      const text = await cli([...shot, ...event], dir);
+      expect(text.out).toContain('enemy.killed tick=1 offset=0');
+      expect(text.out).toContain('visible (semantic frame; pixels not checked)');
+    });
+
+    it('distinguishes an absent subject from a duplicate runtime name', async () => {
+      const dir = makeDir();
+      // The fake plugin also spawns a "platform" in init.
+      writeFileSync(
+        join(dir, 'level.scene.json'),
+        JSON.stringify({
+          ...SCENE,
+          entities: [...SCENE.entities, { id: 'platform', components: { Transform: {} } }],
+        }),
+      );
+      for (const [subject, matched] of [
+        ['nobody', 0],
+        ['platform', 2],
+      ] as const) {
+        const result = await cli(
+          ['inspect', 'level.scene.json', '--view', 'shot', '--subject', subject, '--json'],
+          dir,
+        );
+        expect(result.code).toBe(1);
+        expect(result.out).toBe('');
+        expect(JSON.parse(result.err)).toMatchObject({
+          error: { code: 'AEG-CLI-0011', data: { subject, matched } },
+        });
+      }
+    });
+
+    it('refuses an unobserved event and offsets outside the replay window', async () => {
+      const dir = makeDir();
+      const absent = await cli([...shot, '--event', 'enemy.killed', '--ticks', '4', '--json'], dir);
+      expect(absent.code).toBe(1);
+      expect(JSON.parse(absent.err).error.message).toContain('No "enemy.killed" event in 4 ticks');
+      for (const offset of ['-2', '4']) {
+        const result = await cli([...shot, ...event, '--event-offset', offset, '--json'], dir);
+        expect(result.code).toBe(1);
+        expect(result.out).toBe('');
+        expect(JSON.parse(result.err).error.message).toContain('outside [0, 4]');
+      }
+    });
+
+    it('rejects incompatible or unbounded selectors before opening the scene', async () => {
+      const dir = makeDir();
+      const target = ['--view', 'shot', '--subject', 'hero'];
+      for (const flags of [
+        ['--view', 'shot'],
+        ['--view', 'frame', '--subject', 'hero'],
+        [...target, '--offscreen'],
+        [...target, '--query', 'has:Player'],
+        [...target, '--tick='],
+        [...target, '--event-offset', '1'],
+        [...target, '--ticks', '20'],
+        [...target, '--event', 'enemy.killed'],
+        [...target, ...event, '--tick', '0'],
+        [...target, ...event, '--max-ticks', '3'],
+        [...target, ...event, '--event-offset='],
+        [...target, ...event, '--event-offset', '1.5'],
+        [...target, ...event, '--event-offset', '9007199254740992'],
+      ]) {
+        const result = await cli(['inspect', 'absent.scene.json', ...flags, '--json'], dir);
+        expect(result.code, flags.join(' ')).toBe(1);
+        expect(result.out).toBe('');
+        expect(JSON.parse(result.err).error.code).toMatch(/^AEG-CLI-(0001|0002|0019)$/);
+      }
+    });
+  });
 });
 
 describe('aegis validate', () => {

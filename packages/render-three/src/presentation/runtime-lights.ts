@@ -7,6 +7,7 @@ import { CINEMATIC_QUALITY, PRESENTATION_LIMITS } from './schema.js';
 import type { QualityTier, SpotSpec } from './schema.js';
 import type { PresentationState } from './state.js';
 import { RenderCode, renderDiagnostic } from './diagnostics.js';
+import { resizeShadowMap } from './shadows.js';
 
 export interface RenderPosition {
   x: number;
@@ -126,7 +127,8 @@ export function lightStats(scene: Scene): {
 }
 
 export function checkLightBudget(scene: Scene): void {
-  const count = lightStats(scene).pointLights;
+  const stats = lightStats(scene);
+  const count = stats.pointLights;
   if (count > PRESENTATION_LIMITS.pointLights)
     throw new DiagnosticError([
       renderDiagnostic(
@@ -136,7 +138,6 @@ export function checkLightBudget(scene: Scene): void {
         'Reduce manifest, content Light, or glTF point lights so their combined count is at most 8.',
       ),
     ]);
-  const stats = lightStats(scene);
   for (const [field, limit] of [
     ['spotLights', PRESENTATION_LIMITS.spotLights],
     ['shadowLights', PRESENTATION_LIMITS.shadowLights],
@@ -157,7 +158,11 @@ export function checkLightBudget(scene: Scene): void {
 export class PracticalLights {
   readonly root = new Group();
   readonly #entries: { spec: SpotSpec; light: SpotLight }[];
-  constructor(specs: readonly SpotSpec[], quality: QualityTier) {
+  constructor(
+    specs: readonly SpotSpec[],
+    quality: QualityTier,
+    private readonly stable = false,
+  ) {
     this.root.name = 'presentation:practical-lights';
     this.#entries = specs.map((spec) => {
       const light = new SpotLight(
@@ -184,19 +189,22 @@ export class PracticalLights {
     for (const { spec, light } of this.#entries) {
       if (spec.shadow === undefined) continue;
       const size = Math.min(spec.shadow.mapSize ?? 1024, CINEMATIC_QUALITY[quality].shadowMap);
-      if (light.shadow.mapSize.x !== size) {
-        light.shadow.map?.dispose();
-        light.shadow.map = null;
-        light.shadow.mapSize.set(size, size);
-        light.shadow.needsUpdate = true;
-      }
+      resizeShadowMap(light.shadow, size);
+      if (this.stable && !light.shadow.autoUpdate) light.shadow.needsUpdate = false;
     }
   }
 
   sync(camera: Camera, state: PresentationState): void {
     camera.updateWorldMatrix(true, false);
     for (const { spec, light } of this.#entries) {
-      light.visible = spec.enabledWhen === undefined || state.matches(spec.enabledWhen);
+      const enabled = spec.enabledWhen === undefined || state.matches(spec.enabledWhen);
+      if (this.stable && spec.enabledWhen !== undefined) {
+        // Three specializes every lit program on both counts. A zero-power slot keeps the
+        // layout intact, but must not spend a shadow pass or allocate a map while dark.
+        light.intensity = enabled ? spec.intensity : 0;
+        light.shadow.autoUpdate = enabled;
+        if (!enabled) light.shadow.needsUpdate = false;
+      } else light.visible = enabled;
       light.position.fromArray(spec.position);
       light.target.position.fromArray(spec.target);
       if (spec.anchor === 'camera') {

@@ -25,10 +25,13 @@ import { Primitives } from '../primitives.js';
 import { sharedResource } from '../resources.js';
 import type { ModelInstance, PresentationAssets } from './assets.js';
 import { RenderCode, renderDiagnostic } from './diagnostics.js';
+import { setModelShadowHint } from './shadows.js';
 import type { RenderPosition } from './runtime-lights.js';
+import type { PresentationState } from './state.js';
 import type {
   Decoration,
   ModelStateClip,
+  ModelStride,
   ObservedMotion,
   Pose,
   SpriteState,
@@ -255,6 +258,8 @@ interface ModelLoop {
   clip?: string;
   start: number;
   rate: number;
+  stride?: ModelStride;
+  phase?: number;
 }
 
 /** An instance owns transforms, a mixer, and mutable flash materials, but never asset resources. */
@@ -294,7 +299,7 @@ export class ManagedVisual {
   #lastState?: SpriteState;
   #stateStart = 0;
   #observesMotion = false;
-  #origin?: { tick: number; position: RenderPosition };
+  #origin?: { tick: number; position: RenderPosition; lastMove?: number };
   #motion: ObservedMotion = 'stationary';
   #loop?: ModelLoop;
   #fade?: { from: ModelLoop; start: number; ticks: number };
@@ -516,7 +521,7 @@ export class ManagedVisual {
         ? base.map((m) => this.#factory.material(m, tint, map))
         : this.#factory.material(base, tint, map);
       mesh.material = material;
-      mesh.castShadow = this.#modelData?.castShadow === true;
+      setModelShadowHint(mesh, this.#modelData?.castShadow);
       mesh.renderOrder = this.#sprite?.z ?? 0;
     }
   }
@@ -535,15 +540,15 @@ export class ManagedVisual {
       ) > 1e-6
         ? 'moving'
         : 'stationary';
-    this.#origin = { tick, position };
+    this.#origin = { tick, position, lastMove: this.#motion === 'moving' ? tick : last?.lastMove };
   }
 
   sample(
     tick: number,
     tickRate: number,
     state: SpriteState,
+    reader: PresentationState,
     override?: AnimationOverride,
-    matches?: (condition: import('./schema.js').StateCondition) => boolean,
   ): void {
     this.restoreFlash();
     if (state !== this.#lastState) {
@@ -569,16 +574,41 @@ export class ManagedVisual {
         this.#applyMaterials(state);
       }
     } else if (spec.kind === 'model') {
-      if (spec.stateClips !== undefined && matches === undefined)
-        throw visualError(
-          this.#path,
-          'State clips need a presentation state reader.',
-          'Sample state-bound models through the presentation runtime.',
-        );
-      const selected = spec.stateClips?.find(({ when }) =>
-        'motion' in when ? when.motion === this.#motion : matches?.(when),
-      );
-      this.#selectLoop(tick, selected, spec.animations?.[state] ?? spec.clip);
+      if (spec.clipProgress !== undefined && spec.clip !== undefined) {
+        override ??= {
+          kind: 'clip',
+          clip: spec.clip,
+          progress: reader.clipProgress(spec.clipProgress),
+        };
+      } else {
+        const select = (motion: ObservedMotion) =>
+          spec.stateClips?.find(({ when }) =>
+            'motion' in when ? when.motion === motion : reader.matches(when),
+          );
+        const selected = select(this.#motion);
+        const fallback = spec.animations?.[state] ?? spec.clip;
+        this.#selectLoop(tick, selected, reader, fallback);
+        if (selected?.stride !== undefined && this.#loop !== undefined) {
+          this.#loop.stride = selected.stride;
+          this.#seekStride(this.#loop, reader.stridePhase(selected.stride), tick, tickRate);
+          // A sparse frame can cross both the end of a step and the start of the stop blend.
+          // Require an authored arrival signal: a partial step alone can just be a turn.
+          if (
+            selected.stride.settleWhen !== undefined &&
+            this.#motion === 'moving' &&
+            this.#origin?.tick === tick &&
+            this.#origin.lastMove !== undefined &&
+            this.#origin.lastMove < tick &&
+            reader.matches(selected.stride.settleWhen)
+          ) {
+            const stationary = select('stationary');
+            if (stationary && 'motion' in stationary.when) {
+              this.#motion = 'stationary';
+              this.#selectLoop(tick, stationary, reader, fallback);
+            }
+          }
+        }
+      }
       this.#mixer?.stopAllAction();
       if (override?.kind === 'clip' && this.#mixer !== undefined) {
         const clip = this.clip(override.clip, override.node);
@@ -598,15 +628,56 @@ export class ManagedVisual {
     }
   }
 
-  #selectLoop(tick: number, selected: ModelStateClip | undefined, fallback?: string): void {
+  #seekStride(loop: ModelLoop, phase: number, tick: number, tickRate: number): void {
+    const gap = tick - loop.start;
+    if (
+      gap > 1 &&
+      this.#origin?.lastMove === tick &&
+      loop.phase !== undefined &&
+      loop.clip !== undefined &&
+      loop.rate > 0
+    ) {
+      // The rate can only date a partial step if we have not skipped a whole cycle.
+      const period = (this.clip(loop.clip).duration * tickRate) / loop.rate;
+      if (gap < period) {
+        const movingTicks = Math.round(((phase - loop.phase + 1) % 1) * period);
+        if (movingTicks > 0 && movingTicks < gap) this.#origin.lastMove = loop.start + movingTicks;
+      }
+    }
+    loop.phase = phase;
+    loop.start = tick;
+  }
+
+  #selectLoop(
+    tick: number,
+    selected: ModelStateClip | undefined,
+    reader: PresentationState,
+    fallback?: string,
+  ): void {
     if (this.#fade !== undefined && tick >= this.#fade.start + this.#fade.ticks)
       this.#fade = undefined;
     const name = selected?.clip ?? fallback;
     const rate = selected?.timeScale ?? 1;
     const key =
-      selected === undefined ? `state:${name}:${this.#stateStart}` : `rule:${name}:${rate}`;
+      selected === undefined
+        ? `state:${name}:${this.#stateStart}`
+        : `rule:${name}:${rate}:${selected.stride !== undefined}`;
     const previous = this.#loop;
     if (previous?.key === key) return;
+    let start = tick;
+    if (
+      previous?.stride !== undefined &&
+      selected !== undefined &&
+      'motion' in selected.when &&
+      selected.when.motion === 'stationary' &&
+      this.#origin?.lastMove !== undefined
+    ) {
+      start = Math.min(tick, this.#origin.lastMove + 1);
+      // A pick can sync the final moving tick without painting it. Read the planted pose
+      // from the stopped snapshot, then let both clocks advance through the fade.
+      previous.phase = reader.stridePhase(previous.stride);
+      previous.start = start;
+    }
     // A one-tick waypoint stop must not restart the gait that is still fading out.
     this.#loop =
       this.#fade?.from.key === key
@@ -615,12 +686,12 @@ export class ManagedVisual {
             key,
             clip: name,
             rate,
-            start: selected === undefined ? this.#stateStart : previous === undefined ? 0 : tick,
+            start: selected === undefined ? this.#stateStart : previous === undefined ? 0 : start,
           };
     const ticks = selected?.blendTicks ?? 0;
     this.#fade =
-      ticks > 0 && previous?.clip !== undefined && previous.clip !== name
-        ? { from: previous, start: tick, ticks }
+      tick < start + ticks && previous?.clip !== undefined && previous.clip !== name
+        ? { from: previous, start, ticks }
         : undefined;
   }
 
@@ -631,10 +702,9 @@ export class ManagedVisual {
     const action = this.#mixer.clipAction(clip, this.object);
     action.reset().setEffectiveWeight(weight).setLoop(LoopRepeat, Infinity).play();
     // Each contributing action has its own native clock; mixer.setTime would seek both together.
+    const elapsed = (Math.max(0, tick - loop.start) / tickRate) * loop.rate;
     action.time =
-      clip.duration > 0
-        ? ((Math.max(0, tick - loop.start) / tickRate) * loop.rate) % clip.duration
-        : 0;
+      clip.duration > 0 ? ((loop.phase ?? 0) * clip.duration + elapsed) % clip.duration : 0;
   }
 
   flash(node: Object3D, color: Color, strength: number): void {

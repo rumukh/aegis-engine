@@ -600,15 +600,17 @@ describe('NULL MERIDIAN real browser mission', () => {
         expect(await evaluate(page, 'globalThis.aegis.tick()')).toBe(0);
         const initial = await evaluate<{
           status: string;
-          assets: { loadedFiles: number };
+          assets: { loadedFiles: number; deduplicatedFaces: number };
           audio: { status: string };
         }>(page, 'globalThis.aegis.presentation()');
         expect(initial.assets.loadedFiles).toBe(LEGACY_RESPONDER ? 76 : 65);
+        expect(initial.assets.deduplicatedFaces).toBe(58_548 + 62_112);
         const character = await evaluate<{
           skins: number;
           joints: number;
           triangles: number;
           clips: string[];
+          shadowCasters: number;
         }>(
           page,
           `(() => {
@@ -616,11 +618,14 @@ describe('NULL MERIDIAN real browser mission', () => {
             const meshes=[],skins=[];visual.root.traverse(node=>{if(node.isMesh)meshes.push(node);if(node.isSkinnedMesh)skins.push(node)});
             const model=globalThis.aegis.adapter.presentation.assets.instantiateModel('responder');
             try{return {skins:skins.length,joints:skins[0]?.skeleton.bones.length??0,
+              shadowCasters:meshes.filter(m=>m.castShadow && m.receiveShadow).length,
               triangles:meshes.reduce((n,m)=>n+(m.geometry.index?.count??m.geometry.getAttribute('position').count)/3,0),clips:model.clips.map(clip=>clip.name).sort()}}
             finally{model.dispose()}
           })()`,
         );
-        expect(character).toEqual({
+        // This is after repeated paints and restarts, not just the initial shadow setup.
+        expect(character.shadowCasters).toBeGreaterThan(0);
+        expect(character).toMatchObject({
           skins: LEGACY_RESPONDER ? 0 : 1,
           joints: LEGACY_RESPONDER ? 0 : 24,
           triangles: LEGACY_RESPONDER ? 65382 : 33273,

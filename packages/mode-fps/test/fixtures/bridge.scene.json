@@ -1,0 +1,42 @@
+{
+  "aegis": "scene/1",
+  "name": "bridge",
+  "mode": "fps",
+  "seed": "bridge",
+  "resources": {
+    "fps.floorplan": {
+      "width": 11,
+      "height": 9,
+      "tileSize": 1,
+      "origin": { "x": 0, "z": 0 },
+      "rows": [
+        "###########",
+        "#.........#",
+        "#.........#",
+        "####====###",
+        "#...====..#",
+        "#.........#",
+        "#.........#",
+        "#.........#",
+        "###########"
+      ],
+      "legend": {
+        "#": { "solid": true, "floor": 0, "ceil": 6 },
+        ".": { "solid": false, "floor": 0, "ceil": 6 },
+        "=": { "solid": false, "floor": 0, "ceil": 6, "spans": [{ "bottom": 2.2, "top": 2.5 }] }
+      }
+    }
+  },
+  "entities": [
+    {
+      "id": "walker",
+      "components": {
+        "Transform": { "position": { "x": 1, "y": 0, "z": 4 } },
+        "CapsuleBody": {},
+        "FpsController": { "jumpSpeed": 12 },
+        "LookState": {},
+        "FpsCamera": {}
+      }
+    }
+  ]
+}

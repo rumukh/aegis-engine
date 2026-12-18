@@ -2,18 +2,64 @@ import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import type { Mesh } from 'three';
 import { createSchedule, createSimulation, Transform } from '@aegis/core';
+import { Model } from '@aegis/content';
 import { FPS_COLLISION, fpsPlugin } from '@aegis/mode-fps';
 import { buildTestWorld } from '../testing/world.js';
 import { FPS_SCENE } from '../testing/scenes.js';
 import {
   entityNamed,
+  modelPart,
   presentationFrame,
   runtimeAssets,
   runtimeManifest,
 } from '../presentation/runtime-test-utils.js';
+import { applyCinematicShadow } from '../presentation/shadows.js';
 import { createFpsAdapter } from './fps.js';
 
 describe('fps presentation bindings', () => {
+  it('keeps cinematic casters across repeated syncs, respecting material changes and opt-outs', async () => {
+    const manifest = runtimeManifest({
+      pipeline: { toneMapping: 'aces' },
+      entities: [{ target: { name: 'panel' }, visual: { kind: 'model', mesh: 'rig' } }],
+      materials: [
+        { id: 'glass', shading: 'standard', opacity: 0.3 },
+        { id: 'grate', shading: 'standard', opacity: 0.9, alphaTest: 0.5 },
+      ],
+    });
+    const assets = await runtimeAssets(manifest);
+    const adapter = createFpsAdapter({ presentation: { manifest, assets } });
+    try {
+      const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+      adapter.mount(world);
+      const mesh = modelPart(adapter.presentation!, 'panel', 'body');
+      const draw = () => {
+        adapter.sync(world);
+        adapter.present(presentationFrame(0));
+        adapter.scene.traverseVisible(applyCinematicShadow);
+        expect(mesh.receiveShadow).toBe(true);
+        return mesh.castShadow;
+      };
+      expect(draw()).toBe(true);
+      expect(draw()).toBe(true);
+      const panel = entityNamed(world, 'panel');
+      world.add(panel, Model, { mesh: '', castShadow: false });
+      expect(draw()).toBe(false);
+      const model = world.getOrThrow(panel, Model);
+      model.castShadow = true;
+      model.material = 'glass';
+      expect(draw()).toBe(false);
+      model.material = 'grate';
+      expect(draw()).toBe(true);
+      model.castShadow = false;
+      expect(draw()).toBe(false);
+      world.remove(panel, Model);
+      expect(draw()).toBe(true);
+    } finally {
+      adapter.dispose();
+      assets.dispose();
+    }
+  });
+
   it('preserves authored origin/metres/orientation independently of a raised HitBox', async () => {
     const manifest = runtimeManifest({
       entities: [
@@ -120,6 +166,85 @@ describe('fps presentation bindings', () => {
         /camera-anchored presentation object, never the camera/,
       );
     } finally {
+      assets.dispose();
+    }
+  });
+
+  it('builds the hidden grid only on demand without losing live door acoustics', async () => {
+    const manifest = runtimeManifest({
+      legacy: { level: false },
+      objects: [{ id: 'environment', visual: { kind: 'model', mesh: 'rig' } }],
+    });
+    const assets = await runtimeAssets(manifest);
+    const adapter = createFpsAdapter({
+      deferHiddenLevel: true,
+      presentation: { manifest, assets },
+    });
+    try {
+      const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+      adapter.mount(world);
+      const level = adapter.scene.getObjectByName('level')!;
+      expect(level.children).toHaveLength(0);
+      expect(adapter.audioOccluded([0, 1.6, 2])).toBe(false);
+      expect(adapter.audioOccluded([0, 1.6, 5])).toBe(true);
+      const grid = world.getResource(FPS_COLLISION)!;
+      grid.cells[3 * grid.width + 2]!.solid = false;
+      adapter.sync(world);
+      expect(adapter.audioOccluded([0, 1.6, 5])).toBe(false);
+      expect(level.children).toHaveLength(0);
+      adapter.presentation!.setDebugGeometry(true);
+      adapter.sync(world);
+      expect(level.getObjectByName('ground:2:3')).toBeDefined();
+      expect(level.getObjectByName('wall:2:3')).toBeUndefined();
+      adapter.presentation!.setDebugGeometry(false);
+      adapter.sync(world);
+      expect(level.children).toHaveLength(0);
+      adapter.mount(buildTestWorld(FPS_SCENE, fpsPlugin));
+      expect(adapter.audioOccluded([0, 1.6, 5])).toBe(true);
+    } finally {
+      adapter.dispose();
+      assets.dispose();
+    }
+  });
+
+  it('stages guide lights from the first event tick across late frames, reload and restart', async () => {
+    const manifest = runtimeManifest({
+      objects: [
+        {
+          id: 'strip',
+          visual: { kind: 'primitive', shape: 'box' },
+          visibleWhen: { entity: 'player', component: 'Health', field: 'current', equals: 100 },
+          revealAfter: { event: 'power', delayTicks: 6 },
+          instances: [{ position: [1, 3, 4] }, { position: [2, 3, 4] }],
+        },
+      ],
+    });
+    const assets = await runtimeAssets(manifest);
+    const adapter = createFpsAdapter({ presentation: { manifest, assets } });
+    try {
+      const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+      const runtime = adapter.presentation!;
+      runtime.setReducedMotion(true);
+      adapter.mount(world);
+      const strip = runtime.object('strip')!.root;
+      const events = [{ type: 'power', tick: 10, sequence: 0 }];
+      expect(strip.visible).toBe(false);
+      runtime.setReducedMotion(false);
+      runtime.present(presentationFrame(15, { events }));
+      expect(strip.visible).toBe(false);
+      runtime.present(
+        presentationFrame(16, { events: [{ type: 'power', tick: 14, sequence: 1 }] }),
+      );
+      expect(strip.visible).toBe(true);
+      runtime.present(presentationFrame(0, { generation: 1 }));
+      expect(strip.visible).toBe(false);
+      runtime.hydrate(presentationFrame(90, { generation: 1, events }));
+      expect(strip.visible).toBe(true);
+      runtime.setReducedMotion(true);
+      runtime.present(presentationFrame(11, { generation: 2, events }));
+      expect(strip.visible).toBe(true);
+    } finally {
+      adapter.dispose();
       assets.dispose();
     }
   });

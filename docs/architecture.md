@@ -166,10 +166,15 @@ The simulation produces two completely different "views", and neither is require
   `Transform` + appearance components (`Sprite`/`Model`/`Light`) and the active mode's camera
   rig, and mirrors them into a three.js scene once per displayed frame. It **never writes back**.
 
-Both are _projections_ produced by a mode's `ViewProvider`; the difference is only the target
-(structured data / character grid vs. GPU). Because the projection is mode-specific
-(orthographic side-on, isometric, perspective) it lives in the mode package, while the shared
-frame types live in the harness that orchestrates them.
+The mode's `ViewProvider` produces semantic frames and ASCII. A separate `RenderAdapter`
+produces the Three.js scene. Their conventions need not match: FPS logical right is the
+opposite of the render camera's right. [Shot inspection](api/agent-workbench.md#inspect-one-semantic-shot)
+reports both projections for FPS. A focus point or visibility estimate never replaces an
+entity's root transform, and neither projection proves actual pixel coverage.
+
+The [live protocol](api/live-input-clients.md#incremental-live-snapshots) can reuse a private
+resource baseline or patch whole array entries. It still restores a complete detached world.
+The static host shares no transport or resource baseline with the dev page.
 
 ```mermaid
 graph LR

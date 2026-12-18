@@ -4,6 +4,57 @@ import { RenderCode, isAssetPath } from './diagnostics.js';
 import { validatePresentation } from './validate.js';
 
 describe('presentation data validation', () => {
+  it('checks delayed reveals against declared events and refuses fractional tick delays', () => {
+    const manifest = (event: string, delayTicks: number) => ({
+      aegis: 'presentation/1',
+      objects: [
+        {
+          id: 'path',
+          visual: { kind: 'primitive', shape: 'box' },
+          revealAfter: { event, delayTicks },
+        },
+      ],
+    });
+    const events = { powered: null };
+    expect(validatePresentation(manifest('powered', 0), undefined, events).ok).toBe(true);
+    expect(
+      validatePresentation(manifest('power', 1), undefined, events).diagnostics[0],
+    ).toMatchObject({
+      code: RenderCode.EventBinding,
+      location: { path: 'objects[0].revealAfter.event' },
+    });
+    expect(validatePresentation(manifest('powered', 0.5)).ok).toBe(false);
+  });
+
+  it('validates occlusion filters and refuses alert styling without a bound status', () => {
+    const spec = (occludedLowpassHz: number) => ({
+      ...FIXTURE_MANIFEST,
+      audio: {
+        cues: [
+          {
+            event: 'step',
+            asset: 'tone',
+            spatial: { target: { position: [1, 0, 1] }, occludedLowpassHz },
+          },
+        ],
+      },
+    });
+    expect(validatePresentation(spec(950)).ok).toBe(true);
+    expect(validatePresentation(spec(-1)).ok).toBe(false);
+    expect(validatePresentation(spec(Infinity)).ok).toBe(false);
+    expect(
+      validatePresentation({
+        aegis: 'presentation/1',
+        hud: {
+          playerName: 'player',
+          loseEvents: [],
+          winEvent: 'won',
+          alertWhen: { entity: 'player', component: 'Signal', field: 'state', equals: 'alert' },
+        },
+      }).ok,
+    ).toBe(false);
+  });
+
   it('validates win camera, bounded timeline and declared presentation-only audio cues', () => {
     const ending = {
       model: 'set',

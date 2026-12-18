@@ -5,7 +5,7 @@ observe it, but only one page controls gameplay input at a time. This is not mul
 input blending or a separate simulation for each viewer. Static exports remain independent
 per-page simulations and do not use the live broker.
 
-A live page sends `FrameRequest.client` with:
+A live page identifies its input stream with these `FrameRequest.client` fields:
 
 ```json
 {
@@ -71,6 +71,58 @@ path. In particular, key-up never implicitly claims control and held resends rem
 Reconnection after expiry requires fresh intent, not replayed held state. These clocks
 belong to the browser/server transport, never authoritative simulation systems.
 
+## Incremental live snapshots
+
+The dev page also sets `client.resourceBase` on `POST /frame`. Omit it for the original
+full `FrameResponse`, even on a named stream. Send `null` to request a full snapshot and
+opt in. If the reply includes `resourceVersion`, echo that opaque token **only after**
+successfully restoring its snapshot. A server that does not support deltas, or a frame
+with very little resource data, can simply return an unversioned full snapshot.
+
+`FrameWireResponse` is either a full response or a response with `snapshotDelta` **instead
+of** `snapshot`. The delta contains every current snapshot field except `resources`.
+Input feedback, events and hydration metadata remain on the response as usual.
+
+- With no `resourcePatch`, `resourceVersion` must match the page's applied base. Reuse
+  that base's resources, not the mutable debug mirror.
+- With a patch, `resourcePatch.base` must match and `resourceVersion` must be new. Copy
+  the array at `resources[resourcePatch.resource][resourcePatch.field]` and replace each
+  `[index, value]` in `entries` in order. Values are **whole entries**, including any
+  nested data such as cell spans. The page restores a complete snapshot either way.
+
+The server keeps one checked JSON resource baseline per opted-in page. It compares the
+entire current resource tree on every poll, even at the same tick. A patch is limited to
+64 replacements in one same-length array and must reproduce the exact new JSON when
+applied. Other changes, unknown bases, page eviction and restarts get full snapshots.
+The token is scoped to a page and generation; it grants no input rights.
+
+Old generations cannot roll back the mirror. A wrong sequence, invalid patch or lost
+exchange is reported through the usual connection and timing diagnostics. The next poll
+requests a full snapshot, not a replay of the input. A presentation client also requests
+history and delivers only the previously unseen suffix if the server drained events with
+the lost reply. `GET /state`, `POST /control`, authoritative snapshots, inspection and
+replay remain full. Static pages have no wire cost and retain their separate mirror,
+refreshed once per observed tick or restart.
+
+### Measured response bodies
+
+The [headless HTTP comparison](../../test/frame-transport.test.ts) runs the shipped
+winning scripts and compares two named pages at identical ticks. These are UTF-8 JSON
+response bytes at tick 1 after a full tick-0 frame, including input feedback and events,
+not request bytes, headers, or an estimate of frame time.
+
+| Game             |    Full | Incremental |
+| ---------------- | ------: | ----------: |
+| NULL MERIDIAN    | 104,082 |       7,404 |
+| Sector Breach    | 156,977 |      15,777 |
+| Coyote Gap       |  87,754 |      22,859 |
+| The Server Vault |  21,789 |      13,003 |
+
+The same comparison samples both sides of every FPS door transition. NULL MERIDIAN's
+18 changed cells at ticks 1730, 2478, 6086 and 7333 needed at most 9,420 response bytes;
+Sector Breach's five changes needed at most 17,398. The server still takes validated
+snapshots and the page still performs a full `World.restore`.
+
 ## Synchronization and failed delivery
 
 `aegis.sync()` waits for an exchange collected after the call. Nonzero held actions/axes require
@@ -112,7 +164,12 @@ world is drawable.
 This is scheduling, not lease renewal or input replay. If no real release or new intent arrives,
 an expired held resend is still rejected and its synchronization failure remains visible.
 An older in-flight request can still overlap a later draw, so ordering alone is not a delivery
-guarantee.
+guarantee. While waiting for a reply, the live cinematic host reuses the last image if that
+exact mirror revision was already drawn. It still polls input on every animation callback.
+New snapshots (even at the same tick), resize, quality, motion or debug changes, pending
+events, custom frame effects and the wall-clock ending still draw. `aegis.timings().frames`
+counts callbacks; `reusedFrames` counts those with no new submission. The HTTP deadline,
+ownership lease and rejection behavior are unchanged.
 
 Invalid client identities, claim/generation fields and non-safe input sequence numbers receive
 HTTP 400 rather than being silently accepted. Sequence and duplicate rejection remain per stream.

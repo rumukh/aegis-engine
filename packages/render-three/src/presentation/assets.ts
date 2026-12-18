@@ -1,4 +1,5 @@
 import {
+  BufferGeometry,
   DoubleSide,
   FrontSide,
   InstancedMesh,
@@ -15,7 +16,7 @@ import {
   TextureLoader,
   Vector2,
 } from 'three';
-import type { AnimationClip, BufferGeometry, Material, Object3D, Skeleton, Texture } from 'three';
+import type { AnimationClip, Material, Object3D, Skeleton, Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -34,6 +35,8 @@ export interface PresentationAssetStats {
   modelInstances: number;
   audioBytes: number;
   loadedFiles: number;
+  /** Identical ordered index triples removed once at load, not a per-frame estimate. */
+  deduplicatedFaces?: number;
 }
 export interface ModelInstance {
   root: Object3D;
@@ -144,6 +147,52 @@ function texturesOf(material: Material): Texture[] {
   return textures;
 }
 
+/** Never weld positions or reorder faces: UV seams, normals and opposite winding are significant. */
+function deduplicateFaces(model: GLTF): number {
+  const eligible = new Map<BufferGeometry, boolean>();
+  for (const scene of model.scenes)
+    scene.traverse((node) => {
+      if (!('geometry' in node) || !(node.geometry instanceof BufferGeometry)) return;
+      // A geometry shared with even one translucent or non-triangle primitive must stay intact.
+      const opaque =
+        node instanceof Mesh && !Array.isArray(node.material) && !node.material.transparent;
+      eligible.set(node.geometry, opaque && eligible.get(node.geometry) !== false);
+    });
+  let removed = 0;
+  for (const [geometry, opaque] of eligible) {
+    const index = geometry.index;
+    const range = geometry.drawRange;
+    if (
+      !opaque ||
+      !index ||
+      index.count % 3 ||
+      geometry.groups.length ||
+      range.start !== 0 ||
+      range.count < index.count
+    )
+      continue;
+    const seen = new Set<number | string>();
+    let kept: number[] | undefined;
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i),
+        b = index.getX(i + 1),
+        c = index.getX(i + 2);
+      // Most primitives fit three 16-bit indices losslessly in a JS number.
+      const key =
+        a < 65536 && b < 65536 && c < 65536 ? (a * 65536 + b) * 65536 + c : `${a}:${b}:${c}`;
+      if (seen.has(key)) {
+        kept ??= Array.from(index.array.subarray(0, i));
+        removed++;
+      } else {
+        seen.add(key);
+        kept?.push(a, b, c);
+      }
+    }
+    if (kept !== undefined) geometry.setIndex(kept);
+  }
+  return removed;
+}
+
 /** Owns shared GPU resources. Model instances borrow them until this library is disposed. */
 class AssetLibrary implements PresentationAssets {
   readonly #manifest: PresentationManifest;
@@ -160,6 +209,7 @@ class AssetLibrary implements PresentationAssets {
   readonly #instances = new Set<ModelInstance>();
   readonly #sources: TextureSources | undefined;
   #loaded = 0;
+  #deduplicatedFaces = 0;
   #disposed = false;
 
   constructor(manifest: PresentationManifest, nativeDecoders: boolean) {
@@ -200,6 +250,7 @@ class AssetLibrary implements PresentationAssets {
             });
           }
         });
+      if (asset.deduplicateFaces) this.#deduplicatedFaces += deduplicateFaces(value);
       this.#sources?.reuse(value, url);
     } else if (asset.kind === 'audio' && value instanceof ArrayBuffer) {
       this.#audio.set(asset.id, value);
@@ -411,6 +462,7 @@ class AssetLibrary implements PresentationAssets {
       modelInstances: this.#instances.size,
       audioBytes: [...this.#audio.values()].reduce((sum, bytes) => sum + bytes.byteLength, 0),
       loadedFiles: this.#loaded,
+      ...(this.#deduplicatedFaces === 0 ? {} : { deduplicatedFaces: this.#deduplicatedFaces }),
     };
   }
 
@@ -439,6 +491,7 @@ class AssetLibrary implements PresentationAssets {
     this.#samplers.clear();
     this.#sources?.clear();
     this.#loaded = 0;
+    this.#deduplicatedFaces = 0;
   }
 }
 

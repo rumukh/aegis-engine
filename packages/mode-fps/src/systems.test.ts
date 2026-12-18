@@ -103,6 +103,78 @@ describe('gravity + jump arc', () => {
   });
 });
 
+describe('capsule-vs-span collision', () => {
+  const base = openFloor(5, 2);
+  const grid = extrudeFloorplan({
+    ...base,
+    rows: ['..=..', '...#.'],
+    legend: {
+      ...base.legend,
+      '#': { solid: true, floor: 0, ceil: 10 },
+      '=': {
+        solid: false,
+        floor: 0,
+        ceil: 10,
+        spans: [
+          { bottom: 1.8, top: 2 },
+          { bottom: 5, top: 5.1 },
+        ],
+      },
+    },
+  });
+
+  it('stops fast horizontal and vertical steps at the first face, not the destination', () => {
+    const world = createWorld({ seed: 'fast-spans' });
+    world.setResource(FPS_COLLISION, grid);
+    const side = spawnActor(world, { x: 0, y: 1, z: 1 });
+    const rising = spawnActor(world, { x: 2, y: 2, z: 1 });
+    const falling = spawnActor(world, { x: 2, y: 8, z: 1 });
+    world.get(side, CapsuleBody)!.velocity.x = 240;
+    world.get(rising, CapsuleBody)!.velocity.y = 600;
+    world.get(falling, CapsuleBody)!.velocity.y = -600;
+    createSimulation({
+      world,
+      schedule: createSchedule().add(integrateSystem),
+      tickRate: 60,
+    }).step();
+
+    const x = world.get(side, Transform)!.position.x;
+    expect(x).toBeGreaterThan(0);
+    expect(x + 0.4).toBeLessThanOrEqual(1.5);
+    expect(world.get(side, CapsuleBody)!.velocity.x).toBe(0);
+    expect(world.get(rising, Transform)!.position.y).toBeCloseTo(3.2);
+    expect(world.get(rising, CapsuleBody)!.velocity.y).toBe(0);
+    expect(world.get(falling, Transform)!.position.y).toBe(5.1);
+    expect(world.get(falling, CapsuleBody)).toMatchObject({ grounded: true, velocity: { y: 0 } });
+  });
+
+  it('keeps support from the northern slab while touching the eastern wall', () => {
+    const world = createWorld({ seed: 'ledge' });
+    world.setResource(FPS_COLLISION, grid);
+    const actor = spawnActor(world, { x: 2.1, y: 2, z: 0.2 });
+    createSimulation({
+      world,
+      schedule: createSchedule().addAll([gravitySystem, integrateSystem]),
+      tickRate: TICK_RATE,
+    }).step();
+    expect(world.get(actor, Transform)!.position.y).toBe(2);
+    expect(world.get(actor, CapsuleBody)!.grounded).toBe(true);
+  });
+
+  it('remains grounded when the gap fits the capsule exactly and a jump cannot start', () => {
+    const world = createWorld({ seed: 'exact-fit' });
+    world.setResource(FPS_COLLISION, grid);
+    const actor = spawnActor(world, { x: 2, y: 0, z: 1 });
+    createSimulation({
+      world,
+      schedule: createSchedule().addAll([intakeSystem, gravitySystem, integrateSystem]),
+      tickRate: TICK_RATE,
+    }).step(frame({ tick: 0, pressed: ['Jump'] }));
+    expect(world.get(actor, Transform)!.position.y).toBe(0);
+    expect(world.get(actor, CapsuleBody)).toMatchObject({ grounded: true, velocity: { y: 0 } });
+  });
+});
+
 describe('capsule-vs-wall collision', () => {
   /** Open floor with a wall column at world x = 3 (col 3), spanning all rows. */
   function wallAtX3(): FloorplanSpec {

@@ -4,6 +4,29 @@ import { validatePresentationWorld } from './world.js';
 import type { PresentationManifest } from './schema.js';
 
 describe('presentation targets in initialized worlds', () => {
+  it('requires geometry for occlusion without requiring it for ordinary spatial audio', () => {
+    const world = createWorld({ seed: 0 });
+    const spatial = { target: { position: [2, 1, 4] as const } };
+    const clip = { id: 'vent', asset: 'tone', spatial };
+    const manifest: PresentationManifest = {
+      aegis: 'presentation/1',
+      assets: [
+        {
+          id: 'tone',
+          src: 'tone.wav',
+          kind: 'audio',
+          provenance: { author: 'test', license: 'MIT', source: 'fixture' },
+        },
+      ],
+      audio: { layers: [clip] },
+    };
+    expect(validatePresentationWorld(manifest, world).ok).toBe(true);
+    manifest.audio = { layers: [{ ...clip, spatial: { ...spatial, occludedLowpassHz: 1200 } }] };
+    expect(validatePresentationWorld(manifest, world).diagnostics[0]).toMatchObject({
+      location: { path: 'audio.layers[0].spatial.occludedLowpassHz' },
+    });
+  });
+
   it('accepts qualified and init-created names without mutating the world', () => {
     const world = createWorld({ seed: 'presentation-names' });
     world.add(world.spawn(), Name, { value: 'root/child~1part' });

@@ -1,6 +1,7 @@
 import { DiagnosticError, Name } from '@aegis/core';
 import type { Diagnostic, Validated, World } from '@aegis/core';
 import type { EventContracts } from '@aegis/harness';
+import { FPS_COLLISION } from '@aegis/mode-fps';
 import { renderDiagnostic, RenderCode } from './diagnostics.js';
 import type { PresentationManifest } from './schema.js';
 import { validatePresentation } from './validate.js';
@@ -45,6 +46,20 @@ export function validatePresentationWorld(
   manifest.camera?.focus?.landmarks.forEach((name, index) =>
     requireName(name, `camera.focus.landmarks[${index}]`),
   );
+  if (!world.getResource(FPS_COLLISION)) {
+    for (const group of ['layers', 'cues'] as const)
+      manifest.audio?.[group]?.forEach((clip, index) => {
+        if (clip.spatial?.occludedLowpassHz !== undefined)
+          diagnostics.push(
+            renderDiagnostic(
+              RenderCode.Reference,
+              `audio.${group}[${index}].spatial.occludedLowpassHz`,
+              'Sound occlusion requires FPS collision geometry.',
+              'Initialize an FPS floorplan or omit occludedLowpassHz.',
+            ),
+          );
+      });
+  }
   const state = new PresentationState('fps');
   state.sync(world);
   try {

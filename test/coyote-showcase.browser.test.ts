@@ -830,16 +830,13 @@ describe('Coyote Gap real browser acceptance', () => {
         expect(measured.timings.drawCalls).toBeGreaterThan(0);
         expect(measured.timings.drawCalls).toBeLessThanOrEqual(2000);
         expect(measured.timings.exchangeBytes).toBeGreaterThan(0);
-        // The dev frame carries the whole world snapshot, including the level's static resources
-        // (the 319x16 tilemap and its baked collision grid, ~65 kB that never change after init).
-        // The 24 kB budget therefore applies to everything else in the frame: entities, events and
-        // the envelope. Sending static resources once is an engine follow-up, reported to the PM.
+        // The mirror still contains the whole level. It must not be paid for again on a warm poll.
         const staticBytes = await evaluate<number>(
           cdp,
           'JSON.stringify(globalThis.aegis.world.snapshot().resources).length',
         );
         expect(staticBytes).toBeGreaterThan(0);
-        expect(measured.timings.exchangeBytes - staticBytes).toBeLessThanOrEqual(24_000);
+        expect(measured.timings.exchangeBytes).toBeLessThanOrEqual(24_000);
         expect((measured.timings.exchangeErrors - before.exchangeErrors) * 2).toBeLessThanOrEqual(
           measured.timings.snapshots - before.snapshots,
         );
@@ -858,7 +855,7 @@ describe('Coyote Gap real browser acceptance', () => {
       }
       record('lifecycle', {
         transport: 'dev',
-        existingBudgetsUnchanged: { drawCalls: 2000, frameBytesExcludingStaticResources: 24000 },
+        budgets: { drawCalls: 2000, warmFrameResponseBytes: 24000 },
         samples,
       });
     });

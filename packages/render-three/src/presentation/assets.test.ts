@@ -14,6 +14,51 @@ function loaders(): AssetLoaders {
 }
 
 describe('real presentation assets and ownership', () => {
+  it.each([
+    { enabled: false, translucentSibling: false, removed: 0 },
+    { enabled: true, translucentSibling: true, removed: 0 },
+    { enabled: true, translucentSibling: false, removed: 1 },
+  ])(
+    'compacts only exact opaque triangles once per geometry: %o',
+    async ({ enabled, translucentSibling, removed }) => {
+      const manifest = structuredClone(FIXTURE_MANIFEST);
+      const asset = manifest.assets?.find((entry) => entry.kind === 'gltf');
+      if (asset?.kind !== 'gltf') throw new Error('Expected a rig');
+      asset.deduplicateFaces = enabled;
+      const source = [0, 1, 2, 2, 1, 0, 0, 1, 2, 3, 4, 5];
+      const decode = loaders();
+      decode.model = async () => {
+        const model = await new GLTFLoader().parseAsync(fixtureGlb(), '');
+        const body = model.scene.getObjectByName('body');
+        const fin = model.scene.getObjectByName('fin');
+        if (!(body instanceof Mesh) || !(fin instanceof Mesh) || Array.isArray(fin.material))
+          throw new Error('Expected fixture meshes');
+        expect(fin.geometry).toBe(body.geometry);
+        body.geometry.setIndex(source);
+        if (translucentSibling) {
+          fin.material = fin.material.clone();
+          fin.material.transparent = true;
+        }
+        return model;
+      };
+      const library = await loadPresentationAssets(
+        { manifest, baseUrl: './' },
+        { loaders: decode },
+      );
+      try {
+        const model = library.instantiateModel(asset.id);
+        const body = model.root.getObjectByName('body');
+        if (!(body instanceof Mesh)) throw new Error('Expected fixture body');
+        expect(Array.from(body.geometry.index!.array)).toEqual(
+          removed ? [0, 1, 2, 2, 1, 0, 3, 4, 5] : source,
+        );
+        expect(library.stats().deduplicatedFaces ?? 0).toBe(removed);
+      } finally {
+        library.dispose();
+      }
+    },
+  );
+
   it('uses texture maps, named frames and actual decoded glTF geometry with independent animated instances', async () => {
     const decode = loaders();
     const library = await loadPresentationAssets(

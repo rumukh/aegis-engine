@@ -140,6 +140,7 @@ interface Binding extends EntityPresentationBinding {
 }
 interface SceneObject {
   spec: Decoration;
+  revealTick?: number;
   visual?: ManagedVisual;
   batch?: StaticBatch;
   root: Object3D;
@@ -257,7 +258,11 @@ export class PresentationRuntime {
     this.#assets = options.assets;
     this.#quality = options.quality ?? options.manifest.quality ?? 'standard';
     this.state = new PresentationState(options.mode);
-    this.#practicals = new PracticalLights(this.manifest.environment?.spots ?? [], this.#quality);
+    this.#practicals = new PracticalLights(
+      this.manifest.environment?.spots ?? [],
+      this.#quality,
+      this.manifest.pipeline?.stableSpotLights,
+    );
     this.#factory = new VisualFactory(options.assets);
     this.#lights = new ContentLights(options.scene, options.mode);
     this.#background = options.scene.background;
@@ -601,8 +606,13 @@ export class PresentationRuntime {
   #positionObjects(): void {
     this.#cameraOrigin ??= this.#camera.position.clone();
     for (const object of this.#objects.values()) {
+      const reveal = object.spec.revealAfter;
       const visible =
-        object.spec.visibleWhen === undefined || this.state.matches(object.spec.visibleWhen);
+        (object.spec.visibleWhen === undefined || this.state.matches(object.spec.visibleWhen)) &&
+        (reveal === undefined ||
+          (object.revealTick !== undefined &&
+            this.#sampleTick !== undefined &&
+            this.#sampleTick >= object.revealTick + (this.#reducedMotion ? 0 : reveal.delayTicks)));
       if (object.batch !== undefined) {
         object.root.visible = visible;
         continue;
@@ -765,6 +775,12 @@ export class PresentationRuntime {
     this.#sampleTick = tick;
     this.#restoreTransforms();
     const events = this.#freshEvents(frame.events);
+    if (events.length > 0)
+      for (const object of this.#objects.values()) {
+        const reveal = object.spec.revealAfter;
+        if (reveal !== undefined && object.revealTick === undefined)
+          object.revealTick = events.find((event) => event.type === reveal.event)?.tick;
+      }
     this.#expire(tick);
     const bursts: { spec: EventEffect; event: EventLine }[] = [];
     if (historical) {
@@ -865,22 +881,19 @@ export class PresentationRuntime {
       const override = this.#animation(effect.spec, Math.max(0, tick - effect.start));
       if (override !== undefined) overrides.set(visual, override);
     }
-    const matches = (condition: import('./schema.js').StateCondition): boolean =>
-      this.state.matches(condition);
     for (const binding of this.#bindings.values())
       binding.visual?.sample(
         tick,
         tickRate,
         this.#state(binding),
+        this.state,
         overrides.get(binding.visual),
-        matches,
       );
-    for (const visual of this.#createdVisuals)
-      visual.sample(tick, tickRate, 'idle', undefined, matches);
+    for (const visual of this.#createdVisuals) visual.sample(tick, tickRate, 'idle', this.state);
     for (const object of this.#objects.values()) {
       const visual = object.visual;
       if (visual === undefined) continue;
-      visual.sample(tick, tickRate, 'idle', overrides.get(visual), matches);
+      visual.sample(tick, tickRate, 'idle', this.state, overrides.get(visual));
       applyPose(visual.pose, object.spec.pose);
       const motion = object.spec.motion;
       if (motion === undefined || this.#reducedMotion) continue;
@@ -1108,7 +1121,14 @@ export class PresentationRuntime {
         if (object.visual !== undefined) applyPose(object.visual.pose, object.spec.pose);
       }
     }
-    this.#positionObjects();
+    // The browser can report its preference before the first mirror exists. endSync will
+    // position everything once the named state fields have actually been bound.
+    if (this.#syncedTick !== undefined) this.#positionObjects();
+  }
+
+  /** Extensions may update the view even when the mirror hasn't changed. */
+  get hasFrameEffects(): boolean {
+    return this.#extensions.size > 0;
   }
 
   addEffect(effect: PresentationEffect): () => void {
@@ -1144,6 +1164,10 @@ export class PresentationRuntime {
     for (const visual of this.#createdVisuals) visual.reset();
     for (const object of this.#objects.values()) {
       object.visual?.reset();
+      if (object.spec.revealAfter !== undefined) {
+        object.revealTick = undefined;
+        object.root.visible = false;
+      }
       if (object.visual !== undefined) applyPose(object.visual.pose, object.spec.pose);
     }
     for (const extension of this.#extensions) extension.reset();

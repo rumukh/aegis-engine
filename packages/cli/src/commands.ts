@@ -47,7 +47,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     ...inspectCommand,
-    formats: { reads: ['scene/1', 'input-script'], writes: [], stdout: ['text', 'json'] },
+    formats: { reads: ['scene/1', 'input-script'], writes: [], stdout: ['text', 'json', 'shot/1'] },
   },
   {
     ...describeCommand,

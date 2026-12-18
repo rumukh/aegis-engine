@@ -88,6 +88,7 @@ export function projectHorrorFailure(input: {
     ]),
     presentation: {
       status: bounded(presentation.status),
+      error: bounded(presentation.error),
       generation: bounded(presentation.generation),
       input: select(presentation.input, ['capture', 'transport']),
       audio: bounded(presentation.audio),

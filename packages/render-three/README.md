@@ -202,7 +202,9 @@ Dev-client reloads also restore held clip/frame poses and HUD progress before re
 frame request opts in with `presentationGeneration: null` initially and subsequently reports
 the last hydrated generation. When it differs, the server includes `eventHistory`: a full
 sequenced prefix captured with the same snapshot, avoiding a race between separate state and
-history reads. Legacy requests and routine same-generation frames keep their previous shape.
+history reads. Legacy requests keep their previous shape. The live page negotiates
+[incremental resource updates](../../docs/api/live-input-clients.md#incremental-live-snapshots)
+and restores a complete detached world before rendering.
 Missing or inconsistent required history is a visible connection failure and is retried.
 
 Cold-page hydration is silent: old audio, bursts, pulses, recoil and transient extension callbacks
@@ -221,15 +223,16 @@ Pause/restart stop voices and reset cue state without duplicating ambient loops.
 | `standard` (default) | 2                   | 128               | 16           |
 | `low`                | 1                   | 32                | 8            |
 
-Both retain collision readability and input semantics. This milestone has no dynamic shadows,
-postprocessing, decoder services or streaming. The manifest caps individual decoration objects
+Both retain collision readability and input semantics. The optional
+[cinematic pipeline](../../docs/api/cinematic-presentation.md) adds dynamic shadows,
+postprocessing, and `high` and `photo` tiers. The manifest caps individual decoration objects
 at 256, total static instances at 4,096, and point lights at 8. Suppressed transient effects and
 voice evictions are counted. Existing draw-call, payload and frame-work guards remain unchanged.
 The browser's reduced-motion preference suppresses decorative parallax, bob/spin, sparks and
 recoil while retaining essential actor/state and door clip transitions. Preference listeners
 are removed on disposal.
 
-`poc/platformer.mjs`, `poc/iso.mjs` and `poc/fps.mjs` are independent game composition roots.
+`poc/platformer.mjs`, `poc/iso.mjs`, `poc/fps.mjs` and `poc/horror.mjs` are independent game composition roots.
 `poc/poc-games.mjs` only aggregates and loads them. Game art, asset sources and event mappings
 belong there and under the respective game, never as game-specific branches in engine code.
 

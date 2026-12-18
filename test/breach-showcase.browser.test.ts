@@ -586,9 +586,9 @@ describe('Sector Breach complete browser showcase', () => {
         if (result.timings !== undefined) {
           expect(result.timings.drawCalls).toBeGreaterThan(0);
           expect(result.timings.drawCalls).toBeLessThanOrEqual(2000);
-          // The dev transport sends the whole world each frame; the 21x91 collision grid is most of
-          // it (~157 kB, against Null Meridian's ~104 kB for its 31x41 station).
-          expect(result.timings.exchangeBytes).toBeLessThanOrEqual(200_000);
+          // A warm live frame includes the door changes, not another copy of the 21x91 grid.
+          expect(result.timings.exchangeBytes).toBeGreaterThan(0);
+          expect(result.timings.exchangeBytes).toBeLessThanOrEqual(24_000);
           expect(
             result.timings.exchangeErrors,
             `Live exchange failure evidence: ${JSON.stringify(result.timings)}`,

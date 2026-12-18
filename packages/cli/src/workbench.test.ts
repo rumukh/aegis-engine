@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CapabilityDescription } from './capabilities.js';
 import type { EntityPage, ResourceProjection, ResourceSummary } from './inspection.js';
+import type { shotReport } from './shot.js';
 import {
   makeFixtureDir,
   PACKAGE_ROOT,
@@ -748,6 +749,10 @@ describe('aegis describe: built CLI acceptance', () => {
       'max-ticks': 'value',
       view: 'value',
       offscreen: 'boolean',
+      subject: 'value',
+      event: 'value',
+      ticks: 'value',
+      'event-offset': 'value',
       query: 'value',
       limit: 'value',
       offset: 'value',
@@ -755,9 +760,12 @@ describe('aegis describe: built CLI acceptance', () => {
       resource: 'value',
     });
     expect(data.operations.commands.find((c) => c.name === 'inspect')?.choices).toEqual({
-      view: ['world', 'frame', 'ascii'],
+      view: ['world', 'frame', 'ascii', 'shot'],
       resources: ['all', 'summary', 'none'],
     });
+    expect(data.operations.commands.find((c) => c.name === 'inspect')?.formats?.stdout).toContain(
+      'shot/1',
+    );
     expect(data.operations.commands.find((c) => c.name === 'record')?.formats).toEqual({
       reads: ['scene/1', 'input-script'],
       writes: ['recording/1'],
@@ -814,6 +822,93 @@ describe('aegis describe: built CLI acceptance', () => {
     expect(duplicate.code).toBe(2);
     expect(JSON.parse(duplicate.err)).toMatchObject({
       diagnostics: [{ code: 'AEG-CONTENT-0007' }],
+    });
+  });
+});
+
+describe('aegis inspect: NULL MERIDIAN semantic shots', () => {
+  function shot(subject: string, ...args: string[]) {
+    const run = cli([
+      'inspect',
+      join('games', 'horror', 'levels', 'null-meridian.scene.json'),
+      '--input',
+      join('games', 'horror', 'play', 'null-meridian.input'),
+      '--view',
+      'shot',
+      '--subject',
+      subject,
+      ...args,
+      '--json',
+    ]);
+    expect(run.code, run.err).toBe(0);
+    expect(run.err).toBe('');
+    return JSON.parse(run.out) as ReturnType<typeof shotReport>;
+  }
+
+  it('replays the right-hand Warden crossing by event or absolute tick without mirroring the semantic frame', () => {
+    const direct = shot('responder', '--tick', '5015');
+    const event = { type: 'horror.recorder.recovered', tick: 4818, offset: 197, searchTicks: 5100 };
+    const relative = shot(
+      'responder',
+      '--event',
+      event.type,
+      '--event-offset',
+      '197',
+      '--ticks',
+      '5100',
+    );
+    expect(relative).toEqual({ ...direct, event });
+    expect(direct).toMatchObject({
+      aegis: 'shot/1',
+      tick: 5015,
+      event: null,
+      subject: 'responder',
+      status: 'visible',
+      evidence: 'semantic-frame',
+      pixelsChecked: false,
+      plugin: { spec: '@aegis/game-horror#nullMeridianPlugin' },
+      camera: { projection: 'perspective', viewport: { width: 320, height: 180 } },
+      projection: { world: { y: 0 }, focusPoint: { y: 1.3 }, occluded: false, visibleFraction: 1 },
+    });
+    const { semanticScreen, renderScreen, bounds } = direct.projection!;
+    expect(semanticScreen.x).toBeCloseTo(30.58, 2);
+    expect(renderScreen!.x).toBeCloseTo(289.42, 2);
+    expect(renderScreen!.y).toBeCloseTo(100.35, 2);
+    expect(renderScreen!.y).toBeCloseTo(semanticScreen.y);
+    expect(bounds!.height).toBeCloseTo(45.27, 2);
+    expect(bounds!.width).toBeCloseTo(24.58, 2);
+    for (const field of ['entities', 'resources', 'events', 'tickHashes']) {
+      expect(relative).not.toHaveProperty(field);
+    }
+  });
+
+  it('anchors on the first footstep and shows the use point instead of the terminal root', () => {
+    const early = shot('arrival-terminal', '--event', 'horror.player.step', '--ticks', '200');
+    expect(early).toMatchObject({ tick: 37, event: { tick: 37 }, status: 'offscreen' });
+    expect(early.projection!.semanticScreen.x).toBeGreaterThan(early.camera.viewport.width);
+    expect(early.projection!.renderScreen!.x).toBeLessThan(0);
+    const terminal = shot('arrival-terminal', '--tick', '196');
+    expect(terminal).toMatchObject({
+      tick: 196,
+      status: 'visible',
+      projection: { world: { y: 0 }, focusPoint: { y: 1.2 } },
+    });
+    expect(terminal.projection!.renderScreen!.y).toBeCloseTo(127.23, 2);
+  });
+
+  it('separates a wall, a culled subject behind the camera and a non-projectable entity', () => {
+    expect(shot('responder', '--tick', '0')).toMatchObject({
+      status: 'obstructed',
+      projection: { occluded: true, visibleFraction: 0 },
+    });
+    const behind = shot('responder', '--tick', '4818');
+    expect(behind.status).toBe('offscreen');
+    expect(behind.projection!.depth).toBeLessThan(0);
+    expect(behind.projection!.occluded).toBe(true);
+    expect(behind.projection!.renderScreen).toBeNull();
+    expect(shot('mission', '--tick', '0')).toMatchObject({
+      status: 'unprojected',
+      projection: null,
     });
   });
 });
@@ -1167,7 +1262,7 @@ describe('aegis inspect: opt-in bounded world output', () => {
     },
   );
 
-  it.each(['frame', 'ascii'])(
+  it.each(['frame', 'ascii', 'shot'])(
     'rejects world output controls with the %s view instead of ignoring them',
     (view) => {
       for (const args of [

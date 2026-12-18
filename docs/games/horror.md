@@ -168,6 +168,37 @@ it is not a claim about how frightening the rendered encounter feels.
 
 ## Presentation acceptance
 
+### Replaying the station's visual cues
+
+The [shared presentation](../api/cinematic-presentation.md) drives the three `Turn` clips
+from interaction progress and latches their completed pose. The power, uplink, recorder and
+evacuation screens read live state. The selector labels come from the same table as the HUD.
+At tick 2460 the power panel and prompt both read **MEDICAL / ARCHIVE, 80%**. Power restored
+at 2477 lights successive guide strips toward the infirmary; reduced motion lights them
+together. The route goes dark when the visitor authorization is collected.
+
+After recorder recovery, amber markers point west until the coolant is isolated. At tick
+5015 the responder crosses the cyan-lit infirmary threshold on the right. The threshold
+light takes the gallery's shadow slot; the suit light keeps its own. The responder's steps
+are low-pass filtered at 950 Hz behind solid geometry. This is a presentation change, not a
+change to detection. The observation sill and uplink illuminate after coolant isolation.
+The departure uses a separate directional sun with shadows.
+
+The station keeps a fixed shader layout across the power and flashlight transitions.
+Disabled spots have intensity zero and do not update shadows. Use intensity to inspect
+their state; the light count alone does not describe an illuminated frame.
+
+```powershell
+npx --no-install aegis inspect games\horror\levels\null-meridian.scene.json --input games\horror\play\null-meridian.input --view shot --subject responder --event horror.recorder.recovered --event-offset 197 --ticks 5100 --json
+```
+
+Use `projection.renderScreen` for the camera position, not `semanticScreen`. This command
+does not check pixels. The facility and departure set opt into exact index deduplication:
+58,548 and 62,112 repeated faces respectively are removed from decoded geometry. The
+encoded assets and their hashes, collision, original route and gameplay pins are unchanged.
+
+### Measurement history
+
 The requested direction is grounded, readable station horror, with original environment assets,
 a physical rescue-suit silhouette, practical light pools, a controllable flashlight, spatial
 machinery/footsteps, sparse dialogue and a gas-giant observation view. The target is 2560 by 1440
@@ -355,7 +386,9 @@ in that isolated clip proof. This is not an assertion about arbitrary terrain
 or a substitute for the final in-game review.
 
 The responder plays Stalk while its observed position changes, both around corners
-and on the final direct approach after the AI path empties. On the first stationary
+and on the final direct approach after the AI path empties. Its phase follows the
+completed step count and distance into the next 0.8 m step, rather than the first
+render that observes a new speed. On the first stationary
 tick it begins an eight-tick crossfade into Search. Both clips advance during
 the fade; pause freezes the pose, and a single step advances it by one tick.
 Dormant and ended states still use Idle; the warning still overrides the loop with Lunge.
