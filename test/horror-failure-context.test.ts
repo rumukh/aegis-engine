@@ -103,6 +103,18 @@ function fixture() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Horror failure-only browser diagnostics', () => {
+  it('preserves the startup diagnostic when no world has mounted yet', () => {
+    const error = 'AEG-RENDER-0002: missing state\nmission.HorrorMission.power';
+    const report = projectHorrorFailure({
+      snapshot: null,
+      observations: { tick: -1, presentation: { status: 'error', error } },
+    });
+    expect(report).toMatchObject({
+      presentation: { status: 'error', error },
+      world: { entities: 0 },
+    });
+  });
+
   it('reports independent mission/player/threat and input/first-exchange facts without dumping world resources', () => {
     const input = fixture();
     const before = JSON.stringify(input);

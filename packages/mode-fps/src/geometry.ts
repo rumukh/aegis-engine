@@ -3,11 +3,11 @@
  * the mode's physics and hitscan resolve against.
  *
  * Per the PM's ruling (CHARTER principle 1), an FPS level is authored as an **ASCII tilemap
- * floorplan extruded into walls**, with per-tile floor/ceiling heights for verticality — never
- * as hand-placed 3D brushes. This module owns that representation ({@link FloorplanSpec}), the
+ * floorplan extruded into walls**, with per-tile floor/ceiling heights and optional solid spans
+ * for verticality — never as hand-placed 3D brushes. This module owns {@link FloorplanSpec}, the
  * extruded {@link CollisionGrid} it becomes, and the ray/circle tests both collision and hitscan
- * use. Everything here is a pure function of its inputs and uses only `@aegis/core/math`, so it
- * is deterministic and directly unit-testable without a world.
+ * use. The queries are pure and use `@aegis/core/math`, so they are deterministic and directly
+ * unit-testable without a world.
  *
  * ## Coordinate convention
  * Right-handed: `+X` east, `+Y` up, `+Z` north. The floorplan's row 0 is the northmost row
@@ -19,6 +19,13 @@
 import { defineResource } from '@aegis/core';
 import type { ResourceType, Vec3 } from '@aegis/core';
 import { DEG2RAD, abs, cos, max, min, round, sin } from '@aegis/core/math';
+import { assertValidSpans } from './spans.js';
+
+/** A static, full-tile slab. Both faces are absolute world Y, not offsets from the floor. */
+export interface FloorplanSpan {
+  readonly bottom: number;
+  readonly top: number;
+}
 
 /** A legend entry describing one floorplan tile kind. */
 export interface FloorplanTileKind {
@@ -28,6 +35,8 @@ export interface FloorplanTileKind {
   floor: number;
   /** Ceiling height in world y. */
   ceil: number;
+  /** Extra solid intervals, lowest first. Each top is walkable; each bottom stops a jump. */
+  spans?: readonly FloorplanSpan[];
   /** Whether this tile is a controllable door (game layer may toggle {@link FloorplanCell.solid}). */
   door?: boolean;
   /** Whether this tile is a hazard (informational; hazard *detection* is a `Trigger`). */
@@ -61,6 +70,8 @@ export interface FloorplanCell {
   floor: number;
   /** Ceiling height, world y. */
   ceil: number;
+  /** Present only on layered tiles. */
+  spans?: readonly FloorplanSpan[];
   /** Whether the cell is a door. */
   door: boolean;
   /** Whether the cell is a hazard. */
@@ -112,6 +123,11 @@ const OOB_CELL: Readonly<FloorplanCell> = Object.freeze({
  */
 export function extrudeFloorplan(spec: FloorplanSpec): CollisionGrid {
   const { width, height, tileSize, legend } = spec;
+  for (const [key, kind] of Object.entries(legend)) {
+    if (kind.spans !== undefined) {
+      assertValidSpans(kind, `resources["fps.floorplan"].legend[${JSON.stringify(key)}].spans`);
+    }
+  }
   const cells: FloorplanCell[] = [];
   for (let row = 0; row < height; row++) {
     const line = spec.rows[row] ?? '';
@@ -130,6 +146,7 @@ export function extrudeFloorplan(spec: FloorplanSpec): CollisionGrid {
         door: kind.door ?? false,
         hazard: kind.hazard ?? false,
         key,
+        ...(kind.spans?.length ? { spans: kind.spans.map((span) => ({ ...span })) } : {}),
       });
     }
   }
@@ -171,20 +188,19 @@ export function cellAtWorld(grid: CollisionGrid, x: number, z: number): Floorpla
   return cellAt(grid, col, row);
 }
 
-/** Floor height at world `(x, z)` — the height a capsule there rests on. */
+/** Base floor at world `(x, z)`. Use {@link capsuleClearanceAt} for layered support. */
 export function floorHeightAt(grid: CollisionGrid, x: number, z: number): number {
   return cellAtWorld(grid, x, z).floor;
 }
 
-/** Ceiling height at world `(x, z)`. */
+/** Base ceiling at world `(x, z)`. Use {@link capsuleClearanceAt} for layered headroom. */
 export function ceilHeightAt(grid: CollisionGrid, x: number, z: number): number {
   return cellAtWorld(grid, x, z).ceil;
 }
 
 /**
- * Whether a circle of `radius` centred at world `(x, z)` overlaps any solid cell. This is the
- * horizontal capsule-vs-wall test: the capsule is a vertical cylinder, so at a given height its
- * footprint is a circle.
+ * Whether the circle overlaps a full blocking column. This height-free query deliberately
+ * ignores spans; use {@link capsuleClearanceAt} for an upright body.
  */
 export function circleHitsSolid(
   grid: CollisionGrid,
@@ -192,16 +208,34 @@ export function circleHitsSolid(
   z: number,
   radius: number,
 ): boolean {
+  for (const cell of circleObstacles(grid, x, z, radius)) {
+    if (cell.solid) return true;
+  }
+  return false;
+}
+
+/** Only cells actually touched by the circular footprint, including near corners. */
+function* circleObstacles(
+  grid: CollisionGrid,
+  x: number,
+  z: number,
+  radius: number,
+): Iterable<FloorplanCell> {
+  // From inside the grid only the nearest ring of out-of-bounds walls can matter.
+  if (cellAtWorld(grid, x, z) === OOB_CELL) {
+    yield OOB_CELL;
+    return;
+  }
   const half = grid.tileSize * 0.5;
-  const minCol = round((x - radius - grid.origin.x) / grid.tileSize);
-  const maxCol = round((x + radius - grid.origin.x) / grid.tileSize);
-  const minZi = round((z - radius - grid.origin.z) / grid.tileSize);
-  const maxZi = round((z + radius - grid.origin.z) / grid.tileSize);
+  const minCol = max(-1, round((x - radius - grid.origin.x) / grid.tileSize));
+  const maxCol = min(grid.width, round((x + radius - grid.origin.x) / grid.tileSize));
+  const minZi = max(-1, round((z - radius - grid.origin.z) / grid.tileSize));
+  const maxZi = min(grid.height, round((z + radius - grid.origin.z) / grid.tileSize));
   for (let zi = minZi; zi <= maxZi; zi++) {
     for (let col = minCol; col <= maxCol; col++) {
       const row = grid.height - 1 - zi;
       const cell = cellAt(grid, col, row);
-      if (!cell.solid) continue;
+      if (!cell.solid && !cell.spans?.length) continue;
       const cx = grid.origin.x + col * grid.tileSize;
       const cz = grid.origin.z + zi * grid.tileSize;
       // Closest point on the cell's AABB to the circle centre.
@@ -209,10 +243,48 @@ export function circleHitsSolid(
       const nearestZ = max(cz - half, min(z, cz + half));
       const dx = x - nearestX;
       const dz = z - nearestZ;
-      if (dx * dx + dz * dz <= radius * radius) return true;
+      if (dx * dx + dz * dz <= radius * radius) yield cell;
     }
   }
-  return false;
+}
+
+/**
+ * The open interval around the capsule's current feet, before vertical motion. Its nearest
+ * faces stop even a step that would cross an entire slab. Plain tiles keep the original
+ * centre-sampled floor/ceiling; a slab supports or obstructs any part of the footprint.
+ * `blocked` rejects horizontal entry; `layered` distinguishes contact with a span tile.
+ */
+export function capsuleClearanceAt(
+  grid: CollisionGrid,
+  x: number,
+  z: number,
+  radius: number,
+  feet: number,
+  height: number,
+): { floor: number; ceil: number; blocked: boolean; layered: boolean } {
+  let { floor, ceil } = cellAtWorld(grid, x, z);
+  let layered = false;
+  let blocked = false;
+  for (const cell of circleObstacles(grid, x, z, radius)) {
+    // A wall can block horizontal motion while another tile still supports the feet.
+    if (cell.solid) {
+      blocked = true;
+      continue;
+    }
+    if (!cell.spans) continue;
+    layered = true;
+    floor = max(floor, cell.floor);
+    ceil = min(ceil, cell.ceil);
+    for (const span of cell.spans) {
+      if (feet < span.top) {
+        ceil = min(ceil, span.bottom);
+        break;
+      }
+      floor = max(floor, span.top);
+    }
+  }
+  if (layered && max(feet, floor) + height > ceil) blocked = true;
+  return { floor, ceil, blocked, layered };
 }
 
 /**
@@ -274,9 +346,8 @@ function originCell(u: number, step: number): number {
  * March a ray through the grid and return the first solid cell it enters within `maxDist`, or
  * `undefined` if it reaches `maxDist` (or leaves the grid) without hitting a wall.
  *
- * A 2D DDA over the x/z plane: walls are full columns, so only the horizontal crossing matters,
- * except that the ray's height at the crossing must lie within the cell's `[floor, ceil]` for the
- * column to actually block it (a ray angled over a short wall passes through). `dir` need not be
+ * A 2D DDA over the x/z plane. Walls block when entered within `[floor, ceil]`; a span can
+ * also be struck through its top or bottom *between* horizontal crossings. `dir` need not be
  * normalised for the traversal, but `distance` is only a true world distance when it is. It must
  * be finite: a `NaN` component would make both `> 0` and `< 0` false, silently reducing the ray to
  * the remaining axes and returning a confident wrong answer, so it throws instead.
@@ -321,6 +392,10 @@ export function raycastGrid(
       if (y >= cell.floor - 1e-9 && y <= cell.ceil + 1e-9) {
         return { distance: t, col, row };
       }
+    } else if (cell.spans !== undefined) {
+      const exit = min(maxDist, min(tMaxX, tMaxZ));
+      const distance = raycastSpans(cell.spans, origin.y, dir.y, t, exit);
+      if (distance !== undefined) return { distance, col, row };
     }
     if (tMaxX < tMaxZ) {
       t = tMaxX;
@@ -334,6 +409,28 @@ export function raycastGrid(
       tMaxZ += tDeltaZ;
     }
     if (col < -1 || col > grid.width || zi < -1 || zi > grid.height) return undefined;
+  }
+  return undefined;
+}
+
+/** Intersect the ray's time inside this tile with each solid Y interval, nearest first. */
+function raycastSpans(
+  spans: readonly FloorplanSpan[],
+  y: number,
+  dy: number,
+  enter: number,
+  exit: number,
+): number | undefined {
+  for (let i = 0; i < spans.length; i++) {
+    const { bottom, top } = spans[dy < 0 ? spans.length - 1 - i : i]!;
+    if (dy === 0) {
+      if (y >= bottom && y <= top) return enter;
+      continue;
+    }
+    const near = ((dy > 0 ? bottom : top) - y) / dy;
+    const far = ((dy > 0 ? top : bottom) - y) / dy;
+    // A ray leaving a surface at entry is not blocked by the slab behind it.
+    if (far > enter && near <= exit) return max(near, enter);
   }
   return undefined;
 }

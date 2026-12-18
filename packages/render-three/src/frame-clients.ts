@@ -1,4 +1,5 @@
 import type { InputPacket, LiveInput } from './live-input.js';
+import { validResourceVersion } from './protocol.js';
 
 export interface FrameClient {
   id: string;
@@ -6,6 +7,8 @@ export interface FrameClient {
   claim: boolean;
   /** Last observed restart generation; null on a page's first exchange. */
   generation: number | null;
+  /** Last applied resource version. Null requests a keyframe; omission keeps full snapshots. */
+  resourceBase?: string | null;
 }
 
 export interface FrameInputStatus {
@@ -19,6 +22,8 @@ export interface FrameClientState {
   lastSeq: number;
   lastSeen: number;
   eventCursor: number;
+  /** One detached, checked JSON baseline, discarded with this page or on restart. */
+  resourceFrame?: { version: string; text: string };
 }
 
 export const FRAME_CLIENT_LIMIT = 32;
@@ -32,6 +37,9 @@ export function validFrameClient(value: unknown): value is FrameClient {
     typeof client['id'] === 'string' &&
     /^[A-Za-z0-9_-]{1,64}$/.test(client['id']) &&
     typeof client['claim'] === 'boolean' &&
+    (client['resourceBase'] === undefined ||
+      client['resourceBase'] === null ||
+      validResourceVersion(client['resourceBase'])) &&
     (client['generation'] === null ||
       (Number.isSafeInteger(client['generation']) && Number(client['generation']) >= 0))
   );
@@ -162,6 +170,9 @@ export class FrameClients {
     this.#owner = undefined;
     this.#inputOwner = undefined;
     this.#legacySeq = -1;
-    for (const client of this.#clients.values()) client.eventCursor = 0;
+    for (const client of this.#clients.values()) {
+      client.eventCursor = 0;
+      client.resourceFrame = undefined;
+    }
   }
 }

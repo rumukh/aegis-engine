@@ -10,7 +10,9 @@ import {
 } from 'three';
 import type { AnimationAction, Object3D } from 'three';
 import type { ModelInstance, PresentationAssets } from './assets.js';
-import type { WinEndingSpec } from './schema.js';
+import { CINEMATIC_QUALITY } from './schema.js';
+import type { QualityTier, WinEndingSpec } from './schema.js';
+import { resizeShadowMap } from './shadows.js';
 
 /** An isolated animation set, with no World, mode controller or simulation clock. */
 export class EndingScene {
@@ -23,8 +25,9 @@ export class EndingScene {
   readonly #eye: Object3D;
   readonly #target: Object3D;
   readonly #look = new Vector3();
+  readonly #key = new DirectionalLight('#f3dbc0', 3);
 
-  constructor(assets: PresentationAssets, spec: WinEndingSpec) {
+  constructor(assets: PresentationAssets, spec: WinEndingSpec, quality: QualityTier = 'standard') {
     this.#instance = assets.instantiateModel(spec.model);
     const instance = this.#instance;
     try {
@@ -63,8 +66,27 @@ export class EndingScene {
       this.camera = new PerspectiveCamera(spec.camera.fov ?? 50, 16 / 9, 0.05, 2000);
       this.scene.name = 'presentation:win-ending';
       this.scene.background = new Color('#020407');
-      const key = new DirectionalLight('#f3dbc0', 3);
-      key.position.set(-30, 60, -40);
+      const key = this.#key;
+      if (spec.sun === undefined) key.position.set(-30, 60, -40);
+      else {
+        const { color, intensity, position, target, shadowRadius } = spec.sun;
+        key.color.set(color);
+        key.intensity = intensity;
+        key.position.fromArray(position);
+        key.target.position.fromArray(target);
+        this.scene.add(key.target);
+        key.castShadow = true;
+        const camera = key.shadow.camera;
+        camera.left = camera.bottom = -shadowRadius;
+        camera.right = camera.top = shadowRadius;
+        const distance = key.position.distanceTo(key.target.position);
+        camera.near = Math.max(0.01, distance - shadowRadius);
+        camera.far = distance + shadowRadius;
+        camera.updateProjectionMatrix();
+        key.shadow.bias = -0.0002;
+        key.shadow.normalBias = 0.025;
+        this.setQuality(quality);
+      }
       this.scene.add(instance.root, new HemisphereLight('#adc4db', '#181e27', 1.2), key);
       this.#mixer = new AnimationMixer(instance.root);
       this.#action = this.#mixer.clipAction(clip);
@@ -73,9 +95,15 @@ export class EndingScene {
       this.#action.play();
       this.sample(0);
     } catch (error) {
+      this.#key.dispose();
       instance.dispose();
       throw error;
     }
+  }
+
+  setQuality(quality: QualityTier): void {
+    if (this.#key.castShadow)
+      resizeShadowMap(this.#key.shadow, CINEMATIC_QUALITY[quality].shadowMap);
   }
 
   sample(seconds: number): void {
@@ -101,6 +129,7 @@ export class EndingScene {
   dispose(): void {
     this.#mixer.stopAllAction();
     this.#mixer.uncacheRoot(this.#instance.root);
+    this.#key.dispose();
     this.#instance.dispose();
     this.scene.environment = null;
     this.scene.clear();

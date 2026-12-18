@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createSchedule, Name, Transform, hashString } from '@aegis/core';
+import { createSchedule, createSimulation, Name, Transform, hashString } from '@aegis/core';
 import type { World } from '@aegis/core';
 import { Health, parseScene } from '@aegis/content';
-import { runGameTest, runScene } from '@aegis/harness';
+import { bootstrapScene, parseInputScript, runGameTest, runScene } from '@aegis/harness';
 import type { ModePlugin, SimResult } from '@aegis/harness';
 import { FPS_COLLISION, FPS_SYSTEMS, LookState, cellAtWorld } from '@aegis/mode-fps';
 import { describe, expect, it } from 'vitest';
@@ -24,8 +24,9 @@ import {
   nullMeridianCaught,
   nullMeridianLocked,
   assertMissionCompleted,
+  GOLDEN_HASH,
 } from '../src/null-meridian.gametest.js';
-import { SCENE, WIN_ROUTE, CAUGHT_ROUTE, LOCKED_ROUTE } from '../src/routes.js';
+import { SCENE, WIN_ROUTE, WIN_TICKS, CAUGHT_ROUTE, LOCKED_ROUTE } from '../src/routes.js';
 
 function named(world: World, name: string) {
   const found = world
@@ -189,6 +190,56 @@ describe('NULL MERIDIAN authored mission', () => {
 });
 
 describe('spatial interaction and recoverable diagnosis', () => {
+  it('frames the prompted control before every Interact edge on the winning route', () => {
+    const scene = parseScene(readFileSync(SCENE, 'utf8')).value;
+    const script = parseInputScript(WIN_ROUTE, nullMeridianPlugin.inputs?.()).value;
+    assert.ok(scene && script);
+    const { world } = bootstrapScene(scene, { plugin: nullMeridianPlugin });
+    const sim = createSimulation({ world, schedule: nullMeridianPlugin.systems(), tickRate: 60 });
+    const view = nullMeridianPlugin.view();
+    const shots: [number, string][] = [];
+    for (const input of script.frames(WIN_TICKS)) {
+      if (input.pressed.includes('Interact')) {
+        const { prompt } = named(world, 'player').get(HorrorStatus);
+        const control = world
+          .query({ has: [HorrorInteractable] })
+          .views()
+          .find((target) => prompt.includes(target.get(HorrorInteractable).label));
+        assert.ok(control, `No prompted control at tick ${input.tick}: ${prompt}`);
+        const frame = view.semanticFrame(world);
+        const row = frame.entities.find((e) => e.entity === control.entity);
+        const name = control.get(Name).value;
+        const root = control.get(Transform).position;
+        assert.ok(row, `Missing ${name} at tick ${input.tick}`);
+        expect(row.world).toEqual(root);
+        expect(row.focusPoint).toEqual({ ...root, y: root.y + 1.2 });
+        expect(row.occluded).toBe(false);
+        expect(Math.abs(row.screen.x - frame.viewport.width / 2)).toBeLessThan(1);
+        expect(row.screen.y).toBeGreaterThan(0);
+        expect(row.screen.y).toBeLessThan(frame.viewport.height);
+        expect(row.bounds!.height).toBeGreaterThan(0);
+        shots.push([frame.tick, name]);
+      }
+      sim.step(input);
+    }
+    expect(shots).toEqual([
+      [196, 'arrival-terminal'],
+      [900, 'fuse-locker'],
+      [1300, 'maintenance-note'],
+      [1610, 'service-wheel'],
+      [2133, 'bus-isolator'],
+      [2388, 'power-console'],
+      [3811, 'triage-recorder'],
+      [4729, 'archive-recorder'],
+      [5936, 'coolant-valve'],
+      [7213, 'uplink-console'],
+      [8064, 'evac-control'],
+    ]);
+    expect(world.hash()).toBe(GOLDEN_HASH);
+    // Independently recorded from the unmodified route; the state hash excludes event payloads.
+    expect(world.events.digest()).toBe('30fc3953cb3d0f75');
+  });
+
   it('all eleven authored wall-mounted controls are backed by real solid cells and usable from open floor', async () => {
     const approaches = [
       ['arrival-terminal', 18, 6, 90, 19.55, 6, 'horror.arrival.read'],

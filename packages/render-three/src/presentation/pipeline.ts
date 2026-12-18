@@ -1,7 +1,6 @@
 import {
   ACESFilmicToneMapping,
   HalfFloatType,
-  Mesh,
   OrthographicCamera,
   PerspectiveCamera,
   PCFSoftShadowMap,
@@ -20,6 +19,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import type { RenderAdapter } from '../adapter.js';
 import type { PresentationAssets } from './assets.js';
+import { applyCinematicShadow } from './shadows.js';
 import { CINEMATIC_QUALITY, QUALITY } from './schema.js';
 import type { PresentationManifest, QualityTier } from './schema.js';
 
@@ -105,7 +105,6 @@ export class CinematicPipeline {
   readonly #environmentScene: View['scene'];
   readonly #environmentIntensity: number;
   readonly #previous;
-  readonly #shadowMeshes = new WeakSet<Mesh>();
   #reflection?: WebGLRenderTarget;
   #view: View;
   #quality: QualityTier;
@@ -232,13 +231,7 @@ export class CinematicPipeline {
         }
       }
     }
-    view.scene.traverse((node) => {
-      if (!(node instanceof Mesh) || this.#shadowMeshes.has(node)) return;
-      this.#shadowMeshes.add(node);
-      const materials = Array.isArray(node.material) ? node.material : [node.material];
-      node.castShadow = materials.every((m) => !m.transparent || m.alphaTest > 0);
-      node.receiveShadow = true;
-    });
+    view.scene.traverseVisible(applyCinematicShadow);
     const renderer = this.#renderer;
     const autoReset = renderer.info.autoReset;
     const autoClear = renderer.autoClear;

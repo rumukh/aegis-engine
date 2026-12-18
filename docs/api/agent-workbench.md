@@ -145,6 +145,76 @@ validation request does **not** load a plugin for its presentation documents.
 with the selection/structural guarantees in its usage text. This is validation support, not a
 presentation-schema inventory, a new simulation resource, or a claim of asset readiness.
 
+## Inspect one semantic shot
+
+`--view shot --subject <name>` reports one live entity, not a world dump or a screenshot.
+These commands use NULL MERIDIAN's shipped plugin and winning route:
+
+```text
+aegis inspect games\horror\levels\null-meridian.scene.json --input games\horror\play\null-meridian.input --view shot --subject arrival-terminal --tick 196 --json
+aegis inspect games\horror\levels\null-meridian.scene.json --input games\horror\play\null-meridian.input --view shot --subject responder --tick 5015 --json
+aegis inspect games\horror\levels\null-meridian.scene.json --input games\horror\play\null-meridian.input --view shot --subject responder --event horror.recorder.recovered --event-offset 197 --ticks 5100 --json
+```
+
+The last two select the same Warden crossing. Recovery is stamped at tick `4818`; adding `197`
+selects world tick `5015`. As with `--view frame`, **tick N is the state before input N**.
+Offset `0` (the default) selects the event's numbered tick; use `1` for the state immediately
+after that step. Negative offsets look back.
+
+Use either `--tick` (default `0`) or `--event` with a positive `--ticks` bound. Event selection
+searches the first N simulation steps for the **first** matching event type in emission order,
+then replays the same seed and input to the selected world tick without retaining per-tick
+snapshots. Both passes respect `--max-ticks`. An absent event or a resulting tick outside
+`[0, N]` is an error. `--subject` must match exactly one live `Name` at that tick. World filters,
+pagination, resource controls and `--offscreen` do not apply to shots.
+
+JSON **`shot/1`** includes scene, plugin, input, seed, tick rate, tick, world hash, optional event
+anchor (`event` is `null` for absolute ticks), camera, subject name, entity handle and one
+projection. It never returns the event log, resources, other entities or per-tick hashes.
+Read `status` first:
+
+| Status        | Meaning                                                                                            |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `visible`     | In the default semantic frame with no reported obstruction.                                        |
+| `obstructed`  | In the default frame but the provider reports occlusion or zero visible fraction.                  |
+| `offscreen`   | Only `includeOffscreen` recovers it. This takes precedence over obstruction.                       |
+| `unprojected` | The entity exists but neither frame includes it, e.g. the FPS camera itself. `projection` is null. |
+
+**Use `projection.renderScreen` to locate an FPS subject in a capture** and
+`projection.semanticScreen` to compare with `--view frame`'s `screen`. The CLI calls
+`projectFpsPoint(world, point, viewport)` from `@aegis/render-three`, which shares the live
+camera setup without building a scene. Both coordinates use the top-left of `camera.viewport`
+as origin, not page coordinates or device pixels. The FPS mode and Three.js camera have
+[opposite horizontal axes](../../packages/render-three/src/bindings.ts). Y agrees.
+At tick `5015` the responder's torso, 1.3 units above its root, projects to **(289.42, 100.35)
+on the right** in the render camera, versus **(30.58, 100.35)** in the 320×180 semantic frame.
+For a capture with the same aspect ratio, scale each coordinate by the corresponding viewport
+dimension ratio. `renderScreen` is `null` outside FPS or when the point is outside the camera's
+depth range. A point past a side edge can still have useful out-of-range X or Y coordinates.
+
+`evidence: "semantic-frame"` and `pixelsChecked: false` are deliberate. FPS tests sight lines against
+the collision grid, not model geometry, lighting or pixels. A point behind the near plane
+can have placeholder centre coordinates and zero bounds. Other providers can leave occlusion
+unknown (`null`). Use a rendered capture to check actual pixels.
+
+### FPS interaction points and bounds
+
+`new FpsViewProvider()` still projects the root. A game can supply a pure resolver returning
+`{ point }` or `{ point, size: { width, height } }` per subject, or `undefined` for stock behavior.
+`point` is in world space. Explicit sizes are full, positive world-unit spans of a camera-facing
+rectangle; the frame keeps even a partially overlapping rectangle. For these bounds only,
+`visibleFraction` multiplies the fraction inside the viewport by the clear fraction of a
+3 by 3 grid of sight lines through that clipped rectangle. A low wall can hide the centre
+while the upper part remains visible. Without a size, only the point determines inclusion
+and occlusion; `bounds` estimates size from the hit box or a one-unit square.
+
+[NULL MERIDIAN](../../games/horror/src/plugin.ts) shares the interaction system's use point
+with its view. At tick `196`, `arrival-terminal` keeps its floor-level `world` position, while
+`focusPoint` is 1.2 units higher. Screen position, depth, bounds and grid occlusion now refer
+to that point: `screen.y` is about `127.23` instead of `233.6` on the 180-high viewport.
+The responder uses a 0.76 by 1.4 m upper-body rectangle centred on its torso. The same fields
+appear in `--view frame`; no scene components or simulation writes are needed.
+
 ## Bound world output explicitly
 
 ```text
@@ -153,7 +223,7 @@ aegis inspect games\iso\levels\server-vault.scene.json --query "has:Guard" --res
 aegis inspect games\iso\levels\server-vault.scene.json --limit 0 --resource NavGrid --json
 ```
 
-All new controls are **world-only**; combining one with `--view frame` or `--view ascii` is an
+The controls below are **world-only**; combining one with `--view frame`, `ascii` or `shot` is an
 error, not a silently ignored request. Existing query and offscreen behavior is unchanged.
 With no new flags, human and JSON output keep the existing shape and full resource values.
 

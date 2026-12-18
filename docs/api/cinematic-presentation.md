@@ -84,8 +84,17 @@ position. Unspecified anchors are world-space. `angle` is the cone **half-angle 
 Intensity is three.js spot intensity in candela; default decay is inverse-square (`2`).
 Use distances and authored material values coherently, not indiscriminate ambient brightness.
 Shadow map size is clamped by quality. Visible opaque/cutout world meshes cast and receive
-shadows on this opt-in path; transparent surfaces do not cast. Foreground light copies do not
-cast a second set of world shadows.
+shadows on this opt-in path; transparent surfaces do not cast. `Model.castShadow: false`
+opts an instance out. The world pass rechecks current materials and hints after appearance
+sync, including repeated renders of the same tick. Foreground light copies do not cast a
+second set of world shadows.
+
+For scenes with frequently gated spotlights, `pipeline.stableSpotLights: true` keeps their
+shader slots fixed. Three.js otherwise specializes lit materials again when the number of
+visible spots or shadow maps changes. An inactive gated light stays in the scene with zero
+intensity and stops updating its shadow map. Inspect `intensity`, not just `visible`, in
+this mode. This trades some shader work for fewer program variants. Omission preserves the
+normal visibility toggle.
 
 `environment.reflections: { texture: "station-probe", intensity: 0.3 }` refers to a declared
 equirectangular texture. The browser creates and owns a PMREM, disposing it on host replacement
@@ -117,6 +126,18 @@ is enabled. Reload/disposal releases cached and retired images with their owning
 Logical texture counts are not GPU residency measurements; even a decoded pixel-size estimate
 does not include other applications, render targets or driver allocations.
 
+For glTF assets, `deduplicateFaces: true` removes repeated **ordered index triples** from
+opaque triangular primitives once at decode. It does not weld vertices, merge UV seams,
+change opposite windings, or rewrite any source or delivered file. Non-indexed, grouped,
+partially drawn or blended geometry is left alone. Use it only on assets whose repeated
+faces are accidental. `aegis.presentation().assets.deduplicatedFaces` reports the number
+removed across the library when nonzero, not the number drawn in any frame.
+
+When a manifest replaces the FPS floorplan (`legacy.level: false`), the stock browser
+hosts create its debug meshes only while **Show collision geometry** is on. Changes appear
+on the next adapter sync, including doors that opened while the grid was hidden. Standalone
+adapters retain the eager diagnostic graph unless given `deferHiddenLevel: true`.
+
 ## Scalar state, looping clips and HUD
 
 A `StateField` is `{ entity, component, field }`. `field` is a dot-separated own-property
@@ -124,7 +145,12 @@ path, never an expression. A `StateCondition` adds `equals` (boolean, finite num
 Missing entities/components/fields, non-scalars and mismatched equality types are explicit
 diagnostics. Initialize referenced state before presentation mounts.
 
-Spots use `enabledWhen`; decorations use `visibleWhen`. Model visuals may add:
+Spots use `enabledWhen`; decorations use `visibleWhen`. A decoration can also declare
+`revealAfter: { event: "power.restored", delayTicks: 12 }`. Both conditions must hold.
+The first matching event in this generation starts the delay (0–36000 whole ticks), even
+if delivered late or restored from live history. Reduced motion skips the delay, not the
+event requirement. Restart clears the reveal. This also works on static instance batches.
+Model visuals may add:
 
 ```json
 {
@@ -145,16 +171,106 @@ Spots use `enabledWhen`; decorations use `visibleWhen`. Model visuals may add:
 }
 ```
 
-The first matching entry selects a native-time looping clip. A selected clip/rate change restarts its
-presentation clock; `timeScale: 0` holds its start pose. Existing event clip effects override
-the loop for their duration, then return to the selected state. Without a match, the existing
-`animations`/`clip` selection remains. Static instanced objects cannot animate. No fake velocity
-or physics component is required solely to select presentation animation.
+The first matching entry selects a looping clip. By default a clip/rate change restarts its
+presentation clock; `timeScale: 0` holds its start pose. Without a match, `animations`/`clip`
+selection remains. On entity visuals, `when: { "motion": "moving" }` or `"stationary"` uses
+displacement of the bound origin between distinct world ticks, not the animated skeleton.
+`blendTicks` (0–600 whole ticks, default 0) crossfades into a different clip on entry.
+
+For a two-step gait, add `stride` to a `stateClips` entry:
+
+```json
+{
+  "steps": { "entity": "responder", "component": "HorrorThreat", "field": "footstep" },
+  "distance": { "entity": "responder", "component": "HorrorThreat", "field": "footDistance" },
+  "stepLength": 0.8
+}
+```
+
+`steps` counts completed steps (a nonnegative safe integer); `distance` is travel since the
+last step, from zero to the positive `stepLength`. Each step spans half the clip. Changing speed
+or skipping a paint does not restart the gait. During travel `timeScale` does not multiply the
+distance; set it to the nominal playback rate for that speed. For gaps shorter than a cycle,
+the rate helps date the last movement when a later unchanged origin confirms a stop. The first
+stationary tick retains the planted pose; the outgoing gait then advances at `timeScale` while
+the incoming clip advances on its own clock.
+
+On a constant-speed final approach, an optional `stride.settleWhen` condition allows the
+stationary rule to take effect on the first sparse frame that includes a partial step and
+idle time. NULL MERIDIAN uses an empty path during search. The path alone is **not** proof
+of a stop: travel at the nominal rate still samples Stalk. This avoids an extra displayed
+frame of walking when a slow client skips straight across the stop.
+
+For machinery, bind `clipProgress` directly to a model's `clip` instead of using `animations`
+or `stateClips`:
+
+```json
+{
+  "kind": "model",
+  "mesh": "service-wheel",
+  "clip": "Turn",
+  "clipProgress": {
+    "value": { "entity": "service-wheel", "component": "HorrorInteractable", "field": "progress" },
+    "max": { "entity": "service-wheel", "component": "HorrorInteractable", "field": "holdTicks" },
+    "completeWhen": {
+      "entity": "service-wheel",
+      "component": "HorrorInteractable",
+      "field": "used",
+      "equals": true
+    }
+  }
+}
+```
+
+The model seeks to `value / max`, clamped to the first and last keys without looping. `value`
+must be numeric. `max` is a positive number or numeric StateField and defaults to 1. The optional
+`completeWhen` condition selects the last key while true, even if `value` resets. Releasing an
+incomplete hold, stepping while paused and reloading all use the current state, not elapsed
+display time or an event history. Event clip effects still take priority over both playback
+modes. Static instanced objects cannot animate.
 
 `hud.bindings` may map `objective`, `prompt`, `subtitle`, `subtitleUntil` and `status` to
 StateFields. All are strings except `subtitleUntil`, an expiry tick. A nonempty live state
 subtitle takes precedence over transient audio cue captions. State subtitles with no expiry
-persist until changed. Prompts and captions remain readable without audio.
+persist until changed. Prompts and captions remain readable without audio. In the cinematic
+layout, status is beside the objective rather than competing with captions. `hud.alertWhen`
+is an optional StateCondition that emphasizes the bound status without replacing its text.
+
+### Live controls on glTF surfaces
+
+`ui.displays` can drive up to eight world-space screens. Each entry targets one named
+entity's model and a single mesh with the specified original glTF material name and a
+nondegenerate `TEXCOORD_0` rectangle. Do not override the model material. The browser fits
+the screen to that rectangle, including atlas subregions. One screen per entity is supported.
+
+```json
+{
+  "entity": "power-console",
+  "material": "panel",
+  "title": "AUXILIARY POWER",
+  "choices": ["RESCUE BUS", "HABITAT HEAT", "MEDICAL / ARCHIVE"],
+  "selection": {
+    "entity": "power-console",
+    "component": "HorrorInteractable",
+    "field": "selection"
+  },
+  "progress": {
+    "value": { "entity": "power-console", "component": "HorrorInteractable", "field": "progress" },
+    "max": { "entity": "power-console", "component": "HorrorInteractable", "field": "holdTicks" },
+    "completeWhen": {
+      "entity": "power-console",
+      "component": "HorrorInteractable",
+      "field": "used",
+      "equals": true
+    }
+  }
+}
+```
+
+`selection` must resolve to a zero-based integer index in `choices` (1–32 entries).
+`progress` follows the same rules as `clipProgress`. The state reader validates the data
+headlessly. The browser owns one 512 by 256 canvas texture per display and redraws only on
+a label or integer percentage change. Keep the ordinary HUD bindings for accessible text.
 
 `ui.layout: "cinematic"` opts into compact chrome: current objective, contextual prompt and
 subtitles remain visible; full health/progress/step details and session controls are available
@@ -231,6 +347,10 @@ separate perspective camera (FOV 20-90 degrees, default 50), with a 0.05-2000 un
 The set has a neutral hemispheric fill and warm directional key, borrowing the game's reflection
 map without taking ownership. It uses the existing quality/postprocessing pipeline, not another
 renderer or simulation. Models and dependencies count toward the normal encoded asset budget.
+With an explicit pipeline, `ui.winEnding.sun` replaces the key with a directional light:
+`{ color: "#ffdfb9", intensity: 5.6, position: [-23,16,14], target: [27,1.8,37], shadowRadius: 37 }`.
+The shadow camera covers a square centred on the target with this half-width in world units,
+uses the active tier's shadow resolution, and belongs only to the cutscene.
 
 `captions` are ordered, non-overlapping intervals within the clip. `cues` are ordered, uniquely
 named `presentation.*` events with matching `audio.cues` entries; these go only to browser audio,
@@ -267,8 +387,11 @@ legacy ambient are allowed. Layer state comes from the mirrored world, not audio
 `refDistance`, `maxDistance` and `rolloffFactor`. Defaults are 1.5, 22 and 1. HRTF/inverse-distance
 PannerNodes use **mono** decoded assets; stereo spatial assets are refused. Stereo nonspatial
 ambience/music is supported. Entity positions and the listener's camera position, forward and
-up directions are refreshed each frame. This is geometric distance/direction, not acoustic
-occlusion, room reverb or sound propagation through doors.
+up directions are refreshed each frame. In FPS, `spatial.occludedLowpassHz` (80–16000 Hz)
+opts a mono source into muffling behind the current collision grid. A direct ray from the
+camera to the emitter tests walls, doors and solid spans, independent of debug geometry.
+Filter changes are smoothed without restarting the voice or altering the AI's hearing.
+Omit it for unfiltered playback. This is not room reverb or multi-path propagation.
 
 Event cues accept `maxVoices`, `fadeSeconds`, the same `spatial`, and
 `when: { field: "variant", equals: 2 }` for scalar selection from `event.data`. A missing or

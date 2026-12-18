@@ -16,9 +16,7 @@ import { Health } from '@aegis/content';
 import { CapsuleBody, FpsCamera, FpsController, Hitscan, HitBox, LookState } from './components.js';
 import {
   FPS_COLLISION,
-  ceilHeightAt,
-  circleHitsSolid,
-  floorHeightAt,
+  capsuleClearanceAt,
   forwardFromLook,
   forwardHorizFromYaw,
   raycastGrid,
@@ -130,10 +128,10 @@ export const gravitySystem: System = {
 
 /**
  * Sweep the capsule against the extruded world. Horizontal motion is resolved axis-separated so
- * the capsule slides along walls instead of sticking; vertical motion clamps to the per-tile floor
- * height (setting `grounded`) and to the ceiling.
+ * the capsule slides along walls instead of sticking; vertical motion clamps to the nearest
+ * supporting floor (setting `grounded`) and overhead surface.
  *
- * The horizontal move is **sub-stepped**. {@link circleHitsSolid} is a test of one destination
+ * The horizontal move is **sub-stepped**. {@link capsuleClearanceAt} is a test of one destination
  * point, so a single tick's displacement larger than the geometry it crosses passes clean through
  * it: from `x = 3.0` with radius `0.4` against a wall spanning `x ∈ [3.5, 4.5]`, a step of `1.8` is
  * blocked and a step of `2.0` tunnels. That is reachable from `moveSpeed ≥ 120` at 60 Hz, and from
@@ -165,7 +163,7 @@ export const integrateSystem: System = {
       for (let i = 0; i < steps; i++) {
         if (body.velocity.x !== 0) {
           const nextX = pos.x + stepX;
-          if (!circleHitsSolid(grid, nextX, pos.z, r)) {
+          if (!capsuleClearanceAt(grid, nextX, pos.z, r, pos.y, body.height).blocked) {
             pos.x = nextX;
           } else {
             body.velocity.x = 0;
@@ -173,7 +171,7 @@ export const integrateSystem: System = {
         }
         if (body.velocity.z !== 0) {
           const nextZ = pos.z + stepZ;
-          if (!circleHitsSolid(grid, pos.x, nextZ, r)) {
+          if (!capsuleClearanceAt(grid, pos.x, nextZ, r, pos.y, body.height).blocked) {
             pos.z = nextZ;
           } else {
             body.velocity.z = 0;
@@ -182,7 +180,11 @@ export const integrateSystem: System = {
       }
 
       // Vertical: clamp to floor (ground) and ceiling.
-      const ground = floorHeightAt(grid, pos.x, pos.z);
+      const {
+        floor: ground,
+        ceil,
+        layered,
+      } = capsuleClearanceAt(grid, pos.x, pos.z, r, pos.y, body.height);
       let nextY = pos.y + body.velocity.y * dt;
       if (nextY <= ground) {
         nextY = ground;
@@ -190,10 +192,11 @@ export const integrateSystem: System = {
         body.grounded = true;
       } else {
         body.grounded = false;
-        const ceil = ceilHeightAt(grid, pos.x, pos.z);
         const head = nextY + body.height;
-        if (head > ceil && body.velocity.y > 0) {
-          nextY = ceil - body.height;
+        if (body.velocity.y > 0 && (head > ceil || (layered && head === ceil))) {
+          // In an exact-height passage a jump hits the underside without leaving the floor.
+          body.grounded = layered && ground + body.height === ceil;
+          nextY = body.grounded ? ground : ceil - body.height;
           body.velocity.y = 0;
         }
       }

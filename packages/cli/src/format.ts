@@ -170,6 +170,7 @@ export function formatFrame(frame: SemanticFrame, note?: string): string {
     const parts = [
       `  ${formatEntity(e.entity)} ${name} [${tags}]`,
       `world=(${e.world.x},${e.world.y},${e.world.z})`,
+      ...(e.focusPoint ? [`focus=(${e.focusPoint.x},${e.focusPoint.y},${e.focusPoint.z})`] : []),
       `screen=(${round2(e.screen.x)},${round2(e.screen.y)})`,
       `depth=${round2(e.depth)}`,
       `layer=${e.layer}`,

@@ -13,7 +13,7 @@
  * @packageDocumentation
  */
 import { Name, Transform } from '@aegis/core';
-import type { Entity, GameMode, Quat, Vec3, World } from '@aegis/core';
+import type { Entity, EntityView, GameMode, Quat, Vec3, World } from '@aegis/core';
 import {
   atan2,
   cos,
@@ -22,6 +22,7 @@ import {
   floor,
   length3,
   lengthSq3,
+  max,
   min,
   normalize3,
   round,
@@ -46,6 +47,34 @@ import type { CollisionGrid } from './geometry.js';
 const DEFAULT_VIEWPORT: Viewport = { width: 320, height: 180 };
 /** Default ASCII raster size. */
 const DEFAULT_ASCII = { width: 48, height: 18 };
+
+/** A game-supplied semantic target; independent of both collision bodies and rendered meshes. */
+export interface FpsViewFocus {
+  /** World-space point to project and test against the collision grid. */
+  point: Vec3;
+  /** Optional full size of a camera-facing rectangle about `point`, in world units. */
+  size?: { width: number; height: number };
+}
+
+/** Read only the subject's state. Return `undefined` to retain the stock root projection. */
+export type FpsFocusResolver = (subject: EntityView) => FpsViewFocus | undefined;
+
+function validateFocus({ point, size }: FpsViewFocus, entity: Entity): void {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) {
+    throw new RangeError(`FpsViewProvider: focus point for entity ${entity} must be finite.`);
+  }
+  if (
+    size !== undefined &&
+    (!Number.isFinite(size.width) ||
+      !Number.isFinite(size.height) ||
+      size.width <= 0 ||
+      size.height <= 0)
+  ) {
+    throw new RangeError(
+      `FpsViewProvider: focus size for entity ${entity} must be finite and positive.`,
+    );
+  }
+}
 
 /**
  * Squared length below which `worldUp × forward` is treated as collapsed. At pitch ±90° the two
@@ -134,12 +163,56 @@ function clampUnit(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
+function blocked(grid: CollisionGrid, eye: Vec3, relative: Vec3): boolean {
+  const dist = length3(relative);
+  if (dist <= 1e-6) return false;
+  const hit = raycastGrid(grid, eye, normalize3(relative), dist);
+  return hit !== undefined && hit.distance < dist - 1e-6;
+}
+
+/** Sample the visible part of an explicit focus rectangle, not its offscreen corners. */
+function focusVisibility(
+  grid: CollisionGrid | undefined,
+  rig: CameraRig,
+  rel: Vec3,
+  size: NonNullable<FpsViewFocus['size']>,
+  camX: number,
+  camY: number,
+  viewHalfWidth: number,
+  viewHalfHeight: number,
+): { occluded: boolean; visibleFraction: number } {
+  const left = max(-size.width / 2, -viewHalfWidth - camX);
+  const right = min(size.width / 2, viewHalfWidth - camX);
+  const bottom = max(-size.height / 2, -viewHalfHeight - camY);
+  const top = min(size.height / 2, viewHalfHeight - camY);
+  const fraction = clampUnit(((right - left) / size.width) * ((top - bottom) / size.height));
+  if (grid === undefined) return { occluded: false, visibleFraction: fraction };
+  let clear = 0;
+  for (let row = 0; row < 3; row++) {
+    const v = bottom + ((row + 0.5) / 3) * (top - bottom);
+    for (let col = 0; col < 3; col++) {
+      const u = left + ((col + 0.5) / 3) * (right - left);
+      const sample = {
+        x: rel.x + u * rig.right.x + v * rig.up.x,
+        y: rel.y + u * rig.right.y + v * rig.up.y,
+        z: rel.z + u * rig.right.z + v * rig.up.z,
+      };
+      if (!blocked(grid, rig.eye, sample)) clear++;
+    }
+  }
+  return { occluded: clear === 0, visibleFraction: fraction * (clear / 9) };
+}
+
 /**
  * Project the world into a {@link SemanticFrame}. Entities behind the near plane (or off-screen)
  * are dropped unless `includeOffscreen` is set; the rest are sorted ascending by depth (ties by
  * entity), as the frozen contract requires.
  */
-function buildSemanticFrame(world: World, options?: ViewOptions): SemanticFrame {
+function buildSemanticFrame(
+  world: World,
+  options?: ViewOptions,
+  resolveFocus?: FpsFocusResolver,
+): SemanticFrame {
   const viewport = options?.viewport ?? DEFAULT_VIEWPORT;
   const includeOffscreen = options?.includeOffscreen ?? false;
   const rig = cameraRig(world);
@@ -176,8 +249,10 @@ function buildSemanticFrame(world: World, options?: ViewOptions): SemanticFrame 
     const entity = view.entity;
     if (entity === rig.entity) continue; // never see yourself in first person
     const worldPos = view.get(Transform).position;
+    const focus = resolveFocus?.(view);
+    if (focus !== undefined) validateFocus(focus, entity);
 
-    const rel = sub3(worldPos, rig.eye);
+    const rel = sub3(focus?.point ?? worldPos, rig.eye);
     const camZ = dot3(rel, rig.forward);
     const camX = dot3(rel, rig.right);
     const camY = dot3(rel, rig.up);
@@ -190,20 +265,10 @@ function buildSemanticFrame(world: World, options?: ViewOptions): SemanticFrame 
       x: (ndcX * 0.5 + 0.5) * viewport.width,
       y: (0.5 - ndcY * 0.5) * viewport.height,
     };
-    const onScreen =
-      onFront &&
-      screen.x >= 0 &&
-      screen.x <= viewport.width &&
-      screen.y >= 0 &&
-      screen.y <= viewport.height;
-    if (!onScreen && !includeOffscreen) continue;
-
-    const name = world.get(entity, Name)?.value;
-    const tags = tagsByEntity.get(entity) ?? [];
-
-    const box = world.get(entity, HitBox);
-    const halfX = box ? box.half.x : 0.5;
-    const halfY = box ? box.half.y : 0.5;
+    const size = focus?.size;
+    const box = size === undefined ? view.tryGet(HitBox) : undefined;
+    const halfX = size ? size.width / 2 : (box?.half.x ?? 0.5);
+    const halfY = size ? size.height / 2 : (box?.half.y ?? 0.5);
     const bounds =
       onFront && camZ > 0
         ? {
@@ -212,24 +277,34 @@ function buildSemanticFrame(world: World, options?: ViewOptions): SemanticFrame 
           }
         : { width: 0, height: 0 };
 
-    // Occlusion: cast a ray to the entity; a nearer wall hides it.
-    let occluded = false;
-    let visibleFraction = 1;
-    const dist = length3(rel);
-    if (grid !== undefined && dist > 1e-6) {
-      const dir = normalize3(rel);
-      const wall = raycastGrid(grid, rig.eye, dir, dist);
-      if (wall !== undefined && wall.distance < dist - 1e-6) {
-        occluded = true;
-        visibleFraction = 0;
-      }
-    }
+    // Only explicit framing bounds opt in to edge overlap. The stock size estimate is not
+    // evidence that an offscreen point occupies any part of the viewport.
+    const marginX = size ? bounds.width / 2 : 0;
+    const marginY = size ? bounds.height / 2 : 0;
+    const onScreen =
+      onFront &&
+      screen.x >= -marginX &&
+      screen.x <= viewport.width + marginX &&
+      screen.y >= -marginY &&
+      screen.y <= viewport.height + marginY;
+    if (!onScreen && !includeOffscreen) continue;
+
+    const name = world.get(entity, Name)?.value;
+    const tags = tagsByEntity.get(entity) ?? [];
+
+    const coverage =
+      size && onScreen
+        ? focusVisibility(grid, rig, rel, size, camX, camY, (camZ / f) * aspect, camZ / f)
+        : undefined;
+    const occluded = coverage?.occluded ?? (grid !== undefined && blocked(grid, rig.eye, rel));
+    const visibleFraction = coverage?.visibleFraction ?? (occluded ? 0 : 1);
 
     entities.push({
       entity,
       ...(typeof name === 'string' ? { name } : {}),
       tags,
       world: { ...worldPos },
+      ...(focus === undefined ? {} : { focusPoint: { ...focus.point } }),
       screen,
       depth: camZ,
       bounds,
@@ -259,7 +334,11 @@ function wallGlyph(distance: number, far: number): string {
  * of view and draws a wall bar whose height falls off with distance; visible entities are stamped
  * as glyphs at their projected column. Secondary to the semantic frame; handy for a quick look.
  */
-function buildAsciiView(world: World, options?: ViewOptions): AsciiView {
+function buildAsciiView(
+  world: World,
+  options?: ViewOptions,
+  resolveFocus?: FpsFocusResolver,
+): AsciiView {
   const size = options?.ascii ?? DEFAULT_ASCII;
   const { width, height } = size;
   const rig = cameraRig(world);
@@ -285,11 +364,11 @@ function buildAsciiView(world: World, options?: ViewOptions): AsciiView {
       }
     }
 
-    const frame = buildSemanticFrame(world, { viewport: { width, height } });
+    const frame = buildSemanticFrame(world, { viewport: { width, height } }, resolveFocus);
     const rowY = floor(height / 2);
     for (const e of frame.entities) {
       if (e.occluded === true) continue;
-      const rel = sub3(e.world, rig.eye);
+      const rel = sub3(e.focusPoint ?? e.world, rig.eye);
       const camZ = dot3(rel, rig.forward);
       if (camZ <= rig.near) continue;
       const camX = dot3(rel, rig.right);
@@ -325,10 +404,12 @@ function buildAsciiView(world: World, options?: ViewOptions): AsciiView {
  */
 export class FpsViewProvider implements ViewProvider {
   readonly mode: GameMode = 'fps';
+  constructor(private readonly resolveFocus?: FpsFocusResolver) {}
+
   semanticFrame(world: World, options?: ViewOptions): SemanticFrame {
-    return buildSemanticFrame(world, options);
+    return buildSemanticFrame(world, options, this.resolveFocus);
   }
   asciiView(world: World, options?: ViewOptions): AsciiView | undefined {
-    return buildAsciiView(world, options);
+    return buildAsciiView(world, options, this.resolveFocus);
   }
 }

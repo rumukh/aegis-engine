@@ -1,0 +1,9 @@
+# Jump east onto the deck, cross (6, 4) after 50 steps, then walk off the edge.
+axis Strafe 1 0..80
+press Jump @1
+
+# Turn south, then west on the lower floor. Head north through the same crossing.
+axis Forward -1 80..100
+axis Strafe -1 100..130
+axis Forward 1 130..170
+press Jump @150  # This time the underside stops the jump.

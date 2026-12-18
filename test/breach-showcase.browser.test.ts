@@ -324,8 +324,9 @@ afterAll(async () => {
 type Transport = 'dev' | 'static';
 
 async function sync(cdp: CdpSession): Promise<void> {
+  // An input receipt must not wait for two more paints before the caller can step.
+  // Screenshots, UI changes and the ending have their own presentation barriers.
   await evaluate(cdp, 'globalThis.aegis.sync().then(() => null)');
-  await evaluate(cdp, FRAME);
 }
 
 async function command(
@@ -357,7 +358,7 @@ async function command(
     })()`,
     );
   }
-  await sync(cdp);
+  if (cmd !== 'step') await sync(cdp);
 }
 
 async function events(cdp: CdpSession, transport: Transport): Promise<EventLine[]> {
@@ -480,6 +481,7 @@ async function replay(
     let at = segment.tick;
     for (const target of [...new Set([...checkpoints, end])]) {
       await command(cdp, transport, 'step', target - at);
+      await sync(cdp);
       expect(await evaluate(cdp, 'globalThis.aegis.tick()')).toBe(target);
       if (shots.has(target)) await capture(cdp, `${transport}-${shots.get(target)}`);
       at = target;
@@ -586,9 +588,9 @@ describe('Sector Breach complete browser showcase', () => {
         if (result.timings !== undefined) {
           expect(result.timings.drawCalls).toBeGreaterThan(0);
           expect(result.timings.drawCalls).toBeLessThanOrEqual(2000);
-          // The dev transport sends the whole world each frame; the 21x91 collision grid is most of
-          // it (~157 kB, against Null Meridian's ~104 kB for its 31x41 station).
-          expect(result.timings.exchangeBytes).toBeLessThanOrEqual(200_000);
+          // A warm live frame includes the door changes, not another copy of the 21x91 grid.
+          expect(result.timings.exchangeBytes).toBeGreaterThan(0);
+          expect(result.timings.exchangeBytes).toBeLessThanOrEqual(24_000);
           expect(
             result.timings.exchangeErrors,
             `Live exchange failure evidence: ${JSON.stringify(result.timings)}`,
@@ -669,6 +671,7 @@ describe('Sector Breach complete browser showcase', () => {
         await mouseMove(cdp, cursor.x + 30, cursor.y + 12);
         await sync(cdp);
         await command(cdp, transport, 'step');
+        await sync(cdp);
         const looked = await evaluate<Reading>(cdp, READ);
         expect(looked.player.LookState.yawDeg).toBeCloseTo(
           30 * (BINDINGS.fps.lookDegreesPerPixel ?? 0.14) * (BINDINGS.fps.lookXSign ?? 1),
@@ -682,7 +685,12 @@ describe('Sector Breach complete browser showcase', () => {
         await mouseButton(cdp, true, cursor.x + 30, cursor.y + 12);
         await sync(cdp);
         await command(cdp, transport, 'step');
+        // Fire was held for the step. Release it before waiting for the muzzle flash:
+        // a slow first draw must not turn a one-tick shot into an expired held resend.
+        await mouseButton(cdp, false, cursor.x + 30, cursor.y + 12);
+        await sync(cdp);
         const fired = await evaluate<Reading>(cdp, READ);
+        expect(fired.tick).toBe(looked.tick + 1);
         expect(fired.player.LookState).toEqual(looked.player.LookState);
         expect(fired.camera).toEqual(looked.camera);
         const foreground = await evaluate<{ flash: number; recoil: number; depth: boolean }>(
@@ -703,9 +711,8 @@ describe('Sector Breach complete browser showcase', () => {
         expect(foreground.flash).toBe(6);
         expect(foreground.recoil).toBeGreaterThan(0);
         expect(foreground.depth).toBe(true);
-        await mouseButton(cdp, false, cursor.x + 30, cursor.y + 12);
-        await sync(cdp);
         await command(cdp, transport, 'step', 12);
+        await sync(cdp);
         const quiet = await evaluate<Reading>(cdp, READ);
         const priorStarts = quiet.audioStarts.length;
         await button(cdp, 'action-pause');

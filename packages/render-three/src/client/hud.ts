@@ -133,6 +133,8 @@ export function createHud(root: Document = document, options: HudOptions = {}): 
       if (bindings !== undefined) {
         const state = new PresentationState(mode);
         state.sync(world);
+        const alert = options.spec?.alertWhen;
+        if (alert !== undefined) attribute(threatEl, 'data-alert', String(state.matches(alert)));
         for (const [field, element] of [
           ['objective', objectiveEl],
           ['prompt', promptEl],

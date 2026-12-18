@@ -19,6 +19,7 @@ class FakeParam {
     this.events.push({ kind: 'ramp', value, time });
     return this;
   });
+  setTargetAtTime = vi.fn();
   at(time: number): number {
     let value = this.value;
     let previousTime = 0;
@@ -40,6 +41,11 @@ class FakeNode {
 }
 class FakeGain extends FakeNode {
   gain = new FakeParam(1);
+}
+class FakeFilter extends FakeNode {
+  frequency = new FakeParam(350);
+  Q = new FakeParam(1);
+  type = 'lowpass';
 }
 class FakePanner extends FakeNode {
   positionX = new FakeParam();
@@ -73,12 +79,14 @@ class FakeSource extends FakeNode {
   });
 }
 class FakeContext {
+  sampleRate = 48000;
   currentTime = 0;
   state: AudioContextState = 'suspended';
   destination = {};
   listener = new FakeListener();
   onstatechange: (() => void) | null = null;
   gains: FakeGain[] = [];
+  filters: FakeFilter[] = [];
   sources: FakeSource[] = [];
   panners: FakePanner[] = [];
   decoded = { duration: 2, numberOfChannels: 1 } as AudioBuffer;
@@ -93,6 +101,11 @@ class FakeContext {
     const gain = new FakeGain();
     this.gains.push(gain);
     return gain as unknown as GainNode;
+  });
+  createBiquadFilter = vi.fn((): BiquadFilterNode => {
+    const filter = new FakeFilter();
+    this.filters.push(filter);
+    return filter as unknown as BiquadFilterNode;
   });
   createPanner = vi.fn((): PannerNode => {
     const panner = new FakePanner();
@@ -163,6 +176,32 @@ afterEach(() => {
 });
 
 describe('spatial audio graph and frame synchronization', () => {
+  it('muffles an obstructed emitter, smoothing changes without restarting its voice', async () => {
+    const occluded = vi.fn((_point: Vec3) => true);
+    const spec = {
+      layers: [{ id: 'machine', asset: 'hum', spatial: { ...MOVING, occludedLowpassHz: 950 } }],
+    };
+    const { controller, context } = setup(spec, { spatial: { ...spatial(), occluded } });
+    await controller.unlock();
+    const filter = context.filters[0]!;
+    expect(occluded).toHaveBeenCalledWith([3, 2, 1]);
+    expect(context.gains[1]?.connect).toHaveBeenCalledWith(filter);
+    expect(filter.connect).toHaveBeenCalledWith(context.panners[0]);
+    expect(filter.frequency.value).toBe(950);
+    context.advance(1);
+    occluded.mockReturnValue(false);
+    controller.sync();
+    controller.sync();
+    expect(filter.frequency.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(24000, 1, 0.025);
+    occluded.mockReturnValue(true);
+    controller.sync();
+    expect(filter.frequency.setTargetAtTime).toHaveBeenLastCalledWith(950, 1, 0.025);
+    expect(context.sources).toHaveLength(1);
+    controller.reset();
+    expect(filter.disconnect).toHaveBeenCalledOnce();
+    expect(() => setup(spec, { spatial: spatial() }).controller.sync()).toThrow('spatial.occluded');
+  });
+
   it('keeps legacy audio stereo-capable without consulting any spatial callback', async () => {
     const callbacks = spatial();
     const { controller, context } = setup(

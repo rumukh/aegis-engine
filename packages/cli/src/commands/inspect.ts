@@ -29,6 +29,7 @@ import {
 } from '../inspection.js';
 import type { Command, CommandContext } from '../command.js';
 import { describePluginSource } from '../plugin.js';
+import { formatShot, shotAnchor, shotOptions, shotReport } from '../shot.js';
 import {
   flagBool,
   flagChoice,
@@ -49,7 +50,7 @@ import {
   resolveRunPlugin,
 } from './sim.js';
 
-const VIEWS = ['world', 'frame', 'ascii'] as const;
+const VIEWS = ['world', 'frame', 'ascii', 'shot'] as const;
 
 /**
  * The advice line under a frame's exclusion count, **derived by asking the provider** rather than
@@ -87,8 +88,12 @@ const USAGE = [
   '  --input <file>    Input-script (.input DSL) to drive the run.',
   '  --seed <value>    PRNG seed override.',
   '  --max-ticks <n>   Raise the tick ceiling (default: 1000000).',
-  '  --view <kind>     world | frame | ascii (default: world).',
+  '  --view <kind>     world | frame | ascii | shot (default: world).',
   '  --offscreen       Include entities outside the viewport in the frame view.',
+  '  --subject <name>  Inspect one exact entity name (shot only; semantic, not pixels).',
+  '  --event <type>    Anchor a shot to the first matching event instead of --tick.',
+  '  --ticks <n>       Required event search length; the shot must fall within [0, n].',
+  '  --event-offset <n>  Signed ticks added to the event stamp (default: 0).',
   '  --query <expr>    Filter the world dump, e.g. "has:Player none:Dead" (world view).',
   '  --limit <n>       Return at most n matching entities (world only; default: all).',
   '  --offset <n>      Skip n matches in ascending entity-index order (world only; default: 0).',
@@ -96,7 +101,7 @@ const USAGE = [
   '  --resource <id>   Select one runtime resource ID (world only; all or summary).',
   '  --json            Emit as JSON.',
   '',
-  'Limits/offsets are nonnegative safe integers. --limit 0 returns only counts/resources.',
+  '--limit and --offset are nonnegative safe integers. --limit 0 returns only counts/resources.',
   'Output bounds do not reduce simulation, hashing or snapshot costs. --tick still runs',
   'every preceding tick; entity bounds do not trim component values or resource values.',
   '',
@@ -105,13 +110,15 @@ const USAGE = [
   '  aegis inspect level1.scene.json --tick 60 --query "has:Enemy" --json',
   '  aegis inspect level1.scene.json --tick 60 --view ascii',
   '  aegis inspect level1.scene.json --view frame --json',
+  '  aegis inspect level1.scene.json --view shot --subject console --tick 60 --json',
+  '  aegis inspect level1.scene.json --view shot --subject console --event opened --ticks 120 --event-offset 1',
   '  aegis inspect level1.scene.json --limit 20 --offset 40 --resources summary --json',
 ].join('\n');
 
 /** `aegis inspect` — dump world/frame/entity state at a given tick for debugging. */
 export const inspectCommand: Command = {
   name: 'inspect',
-  summary: 'Inspect world, semantic frame or ASCII view at a tick.',
+  summary: 'Inspect the world, a frame, ASCII or one semantic shot at a tick or event.',
   usage: USAGE,
   choices: { view: VIEWS, resources: RESOURCE_MODES },
   flags: {
@@ -123,6 +130,10 @@ export const inspectCommand: Command = {
     'max-ticks': 'value',
     view: 'value',
     offscreen: 'boolean',
+    subject: 'value',
+    event: 'value',
+    ticks: 'value',
+    'event-offset': 'value',
     query: 'value',
     limit: 'value',
     offset: 'value',
@@ -135,6 +146,7 @@ export const inspectCommand: Command = {
     const tick = flagTicks(args, 'tick', false);
     const view = flagChoice(args, 'view', VIEWS, 'world');
     const outputOptions = inspectionOptions(args, view);
+    const shot = shotOptions(args, view, tick);
     const loaded = loadScene(ctx, sceneArg);
     const resolved = await resolveRunPlugin(ctx, loaded.scene, loaded.abs);
     assertSceneRunnable(loaded.scene, loaded.ref, resolved);
@@ -152,12 +164,22 @@ export const inspectCommand: Command = {
       options.inputFile = inputFile;
     }
 
+    // Replay just the resolved prefix: --tick N means the world before input N, not result.at(N).
+    const anchor = shot?.event ? await shotAnchor(loaded.scene, options, shot.event) : null;
+    if (anchor !== null) options.ticks = anchor.tick + anchor.offset;
     const result = await runScene(loaded.scene, options);
     const wantJson = flagBool(args, 'json');
-    // The frame/ascii views print nothing but the view itself, so the warning goes to stderr —
+    const report = shot
+      ? shotReport(result, shot.subject, anchor, loaded.ref, resolved, inputFile)
+      : undefined;
+    // The camera views print nothing but the view itself, so the warning goes to stderr —
     // it must never be silently dropped just because the caller asked for a picture.
     if (warning !== undefined && view !== 'world') io.err(warning + '\n');
 
+    if (report !== undefined) {
+      io.out(wantJson ? json(report) : formatShot(report) + '\n');
+      return Exit.Ok;
+    }
     if (view === 'frame') {
       // `--offscreen` is the acted-on half of the frame's census line. What it recovers is
       // measured here rather than asserted: the platformer and fps providers cull by viewport and

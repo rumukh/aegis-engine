@@ -25,6 +25,7 @@ import type { LossEnding } from './loss-ending.js';
 import { EndingScene } from '../presentation/ending-scene.js';
 import { createWinEnding } from './win-ending.js';
 import type { WinEnding } from './win-ending.js';
+import { WorldDisplay } from './world-display.js';
 
 export interface PresentationHostOptions {
   canvas: HTMLCanvasElement;
@@ -52,6 +53,7 @@ export class PresentationHost {
   #pipeline: CinematicPipeline | undefined;
   #ending: LossEnding | undefined;
   #winEnding: WinEnding | undefined;
+  readonly #displays: WorldDisplay[] = [];
   #tick = 0;
   #paused = false;
   #endingResetPending = false;
@@ -69,6 +71,7 @@ export class PresentationHost {
   #disposed = false;
   #ready = false;
   #mounted = false;
+  #needsDraw = true;
   #error: string | undefined;
   #resolveReady!: () => void;
   #rejectReady!: (error: unknown) => void;
@@ -180,11 +183,14 @@ export class PresentationHost {
       return;
     }
     this.#adapter = createRenderAdapter(this.#options.mode, {
+      deferHiddenLevel: true,
       presentation: { manifest: config.manifest, assets: this.#assets, quality: this.#quality },
     });
+    for (const spec of config.manifest.ui?.displays ?? [])
+      this.#displays.push(new WorldDisplay(spec));
     const win = config.manifest.ui?.winEnding;
     if (win !== undefined) {
-      const view = new EndingScene(this.#assets, win);
+      const view = new EndingScene(this.#assets, win, this.#quality);
       try {
         this.#winEnding = createWinEnding({
           spec: win,
@@ -242,6 +248,9 @@ export class PresentationHost {
                 };
               },
               position: (entity: string) => runtime.state.position(entity),
+              ...(adapter.audioOccluded === undefined
+                ? {}
+                : { occluded: adapter.audioOccluded.bind(adapter) }),
               matches: (condition: import('../presentation/schema.js').StateCondition) =>
                 runtime.state.matches(condition),
             },
@@ -293,14 +302,16 @@ export class PresentationHost {
         this.#adapter?.presentation?.setQuality(this.#quality);
         this.#audio?.setQuality(this.#quality);
         this.#pipeline?.setQuality(this.#quality);
+        this.#winEnding?.view.setQuality(this.#quality);
         this.resize(this.#width, this.#height);
       });
     }
     const debug = document.getElementById('collision-debug');
     if (typeof HTMLInputElement !== 'undefined' && debug instanceof HTMLInputElement)
-      this.#listen(debug, 'change', () =>
-        this.#adapter?.presentation?.setDebugGeometry(debug.checked),
-      );
+      this.#listen(debug, 'change', () => {
+        this.#adapter?.presentation?.setDebugGeometry(debug.checked);
+        this.#needsDraw = true;
+      });
     const unlock = (event: Event): void => {
       if (!event.isTrusted || this.#audio?.state().status !== 'locked') return;
       void this.#audio.unlock().catch((error: unknown) => this.audioFailure(error));
@@ -334,6 +345,7 @@ export class PresentationHost {
   }
 
   resize(width: number, height: number): void {
+    this.#needsDraw = true;
     this.#width = width;
     this.#height = height;
     if (this.#pipeline === undefined) this.renderer.setSize(width, height, false);
@@ -344,6 +356,18 @@ export class PresentationHost {
     }
     this.#adapter?.resize(width, height);
     this.#winEnding?.view.resize(width, height);
+  }
+
+  /** A submitted cinematic world is tick-sampled; the separate ending has a wall clock. */
+  get canReuseWorldFrame(): boolean {
+    return (
+      this.#pipeline !== undefined &&
+      !this.#needsDraw &&
+      !this.#winEnding?.state().active &&
+      !this.#endingResetPending &&
+      !this.#adapter?.presentation?.hasFrameEffects &&
+      this.#events.length === 0
+    );
   }
 
   render(): void {
@@ -357,6 +381,7 @@ export class PresentationHost {
     }
     if (this.#pipeline === undefined) renderAdapter(this.renderer, view);
     else this.#pipeline.render(view);
+    this.#needsDraw = false;
   }
 
   captureInput(state: InputCaptureState): void {
@@ -367,6 +392,7 @@ export class PresentationHost {
   }
 
   #applyMotionPreference(): void {
+    this.#needsDraw = true;
     this.#adapter?.presentation?.setReducedMotion(this.#motionPreference?.matches ?? false);
     this.#ending?.setReducedMotion(this.#motionPreference?.matches ?? false);
     this.#winEnding?.setReducedMotion(this.#motionPreference?.matches ?? false);
@@ -412,6 +438,7 @@ export class PresentationHost {
   }
 
   reset(generation = this.#generation + 1): void {
+    this.#needsDraw = true;
     this.#generation = generation;
     this.#hydrated = false;
     this.#historyThrough = -1;
@@ -444,6 +471,8 @@ export class PresentationHost {
       tickRate: this.#options.tickRate ?? 60,
       events,
     });
+    const runtime = this.#adapter?.presentation;
+    if (runtime !== undefined) for (const display of this.#displays) display.sync(runtime);
     this.#audio?.setPaused(this.#audioPaused());
     this.#audio?.sync();
     this.#audio?.consume(events, this.#generation, tick);
@@ -546,6 +575,7 @@ export class PresentationHost {
       () => this.#audio?.dispose(),
       () => this.#ending?.dispose(),
       () => this.#winEnding?.dispose(),
+      ...this.#displays.map((display) => () => display.dispose()),
       () => this.#pipeline?.dispose(),
       () => this.#adapter?.dispose(),
       () => this.#assets?.dispose(),

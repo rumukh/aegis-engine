@@ -73,6 +73,26 @@ describe('fps adapter', () => {
     adapter.dispose();
   });
 
+  it('places additional walkable slabs at the collision heights and removes stale spans', () => {
+    const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+    const grid = world.getResource(FPS_COLLISION)!;
+    const tile = grid.cells[grid.width + 2]!;
+    tile.spans = [{ bottom: 2, top: 2.25 }];
+    const adapter = createFpsAdapter();
+    try {
+      adapter.mount(world);
+      const slab = adapter.scene.getObjectByName('span:2:1:0')!;
+      expect(slab.position.toArray()).toEqual([0, 2.125, 5]);
+      expect(slab.scale.toArray()).toEqual([1, 0.25, 1]);
+      expect(adapter.scene.getObjectByName('ground:2:1')).toBeDefined();
+      delete tile.spans;
+      adapter.sync(world);
+      expect(adapter.scene.getObjectByName('span:2:1:0')).toBeUndefined();
+    } finally {
+      adapter.dispose();
+    }
+  });
+
   it('draws the blast door in the door colour and removes it when the cell opens', () => {
     const world = buildTestWorld(FPS_SCENE, fpsPlugin);
     const adapter = createFpsAdapter();

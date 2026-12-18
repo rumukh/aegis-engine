@@ -26,9 +26,11 @@ import type { PresentationManifest } from './schema.js';
 
 const Status = defineComponent({
   id: 'FixtureStatus',
-  defaults: () => ({ enabled: true, mode: 'idle', prompt: '' }),
+  defaults: () => ({ enabled: true, mode: 'idle', prompt: '', progress: 0, total: 4, steps: 0 }),
 });
 const when = { entity: 'player', component: 'FixtureStatus', field: 'enabled', equals: true };
+const progress = { entity: 'player', component: 'FixtureStatus', field: 'progress' };
+const total = { ...progress, field: 'total' };
 const owned: { dispose(): void }[] = [];
 function own<T extends { dispose(): void }>(value: T): T {
   owned.push(value);
@@ -134,6 +136,42 @@ describe('opt-in cinematic presentation', () => {
     expect(readDataPath({}, '__proto__.value')).toBeUndefined();
   });
 
+  it('keeps a fixed shader layout without submitting shadows for a disabled spot', async () => {
+    const spec = manifest();
+    spec.pipeline!.stableSpotLights = true;
+    const assets = own(await runtimeAssets(spec));
+    const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+    const player = entityNamed(world, 'player');
+    world.add(player, Status);
+    const state = world.getOrThrow(player, Status);
+    state.enabled = false;
+    const adapter = own(createRenderAdapter('fps', { presentation: { manifest: spec, assets } }));
+    adapter.mount(world);
+    const slots = () => {
+      const spots: SpotLight[] = [];
+      adapter.scene.traverseVisible((node) => {
+        if (node instanceof SpotLight) spots.push(node);
+      });
+      expect(spots).toHaveLength(1);
+      expect(spots[0]!.castShadow).toBe(true);
+      return spots[0]!;
+    };
+    const light = slots();
+    expect(light.intensity).toBe(0);
+    adapter.presentation!.setQuality('photo');
+    expect(light.shadow).toMatchObject({ autoUpdate: false, needsUpdate: false, map: null });
+    state.enabled = true;
+    adapter.sync(world);
+    expect(slots()).toBe(light);
+    expect(light.intensity).toBe(18);
+    expect(light.shadow.autoUpdate).toBe(true);
+    state.enabled = false;
+    adapter.sync(world);
+    expect(slots()).toBe(light);
+    expect(light.intensity).toBe(0);
+    expect(light.shadow).toMatchObject({ autoUpdate: false, needsUpdate: false });
+  });
+
   it('supports independent PBR texture maps through the shared material loader', async () => {
     const spec = runtimeManifest({
       assets: [
@@ -226,6 +264,105 @@ describe('opt-in cinematic presentation', () => {
     expect(modelPart(runtime, 'grunt').position.y).toBeCloseTo(1.6);
     adapter.present?.(presentationFrame(211));
     expect(modelPart(runtime, 'grunt').position.y).toBeCloseTo(1.1);
+  });
+
+  it('seeks a model clip from scalar state, clamps both ends and resumes after event overrides', async () => {
+    const visual = { kind: 'model', mesh: 'rig', clip: 'lift' } as const;
+    const spec = runtimeManifest({
+      entities: [
+        {
+          target: { name: 'grunt' },
+          visual: { ...visual, clipProgress: { value: progress, max: total, completeWhen: when } },
+        },
+      ],
+      objects: [{ id: 'meter', visual: { ...visual, clipProgress: { value: progress } } }],
+      effects: [
+        {
+          event: 'signal',
+          kind: 'clip',
+          target: { entity: 'grunt' },
+          clip: 'lift',
+          durationTicks: 60,
+        },
+      ],
+    });
+    const assets = own(await runtimeAssets(spec));
+    const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+    const player = entityNamed(world, 'player');
+    world.add(player, Status, { enabled: false, progress: 0.5 });
+    const status = world.getOrThrow(player, Status);
+    const adapter = own(createRenderAdapter('fps', { presentation: { manifest: spec, assets } }));
+    adapter.mount(world);
+    const runtime = adapter.presentation!;
+    const fin = modelPart(runtime, 'grunt');
+    const meter = runtime.object('meter')!.object.getObjectByName('fin')!;
+    runtime.present(presentationFrame(37));
+    expect(fin.position.y).toBeCloseTo(1.225, 5);
+    expect(meter.position.y).toBeCloseTo(1.6, 5);
+    runtime.present(presentationFrame(60, { events: [{ type: 'signal', tick: 60 }] }));
+    status.progress = 3;
+    adapter.sync(world);
+    runtime.present(presentationFrame(90));
+    expect(fin.position.y).toBeCloseTo(1.6, 5);
+    expect(meter.position.y).toBeCloseTo(2.1, 5);
+    runtime.present(presentationFrame(120));
+    expect(fin.position.y).toBeCloseTo(1.85, 5);
+    status.progress = -1;
+    status.enabled = true;
+    adapter.sync(world);
+    runtime.present(presentationFrame(121));
+    expect(fin.position.y).toBeCloseTo(2.1, 5);
+    expect(meter.position.y).toBeCloseTo(1.1, 5);
+  });
+
+  it('rejects malformed clip drivers and invalid numeric state, even while latched or inactive', () => {
+    const model = { kind: 'model', mesh: 'rig', clip: 'lift' } as const;
+    const driven = { ...model, clipProgress: { value: progress, max: total, completeWhen: when } };
+    const stride = { steps: { ...progress, field: 'steps' }, distance: progress, stepLength: 1 };
+    const rule = { when: { ...when, equals: false }, clip: 'lift', stride };
+    const bound = (visual: unknown) => ({
+      ...runtimeManifest(),
+      entities: [{ target: { name: 'grunt' }, visual }],
+    });
+    for (const invalid of [
+      { ...driven, clip: undefined },
+      { ...driven, animations: { idle: 'lift' } },
+      { ...driven, stateClips: [rule] },
+      { kind: 'primitive', shape: 'box', clipProgress: driven.clipProgress },
+      { ...model, clipProgress: { value: progress, completeWhen: total } },
+      { ...model, clipProgress: { value: { ...progress, field: 'prototype.value' } } },
+      { ...model, clipProgress: { value: progress, max: 0 } },
+      { ...model, clipProgress: { value: progress, max: Infinity } },
+      { ...model, stateClips: [{ ...rule, stride: { ...stride, stepLength: 0 } }] },
+      { ...model, stateClips: [{ ...rule, stride: { ...stride, steps: 'count' } }] },
+    ])
+      expect(validatePresentation(bound(invalid)).ok).toBe(false);
+
+    const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+    const player = entityNamed(world, 'player');
+    world.add(player, Status);
+    const status = world.getOrThrow(player, Status);
+    const spec = runtimeManifest({
+      entities: [{ target: { name: 'grunt' }, visual: driven }],
+      objects: [{ id: 'walker', visual: { ...model, stateClips: [rule] } }],
+    });
+    expect(validatePresentationWorld(spec, world).ok).toBe(true);
+    for (const [field, value] of [
+      ['total', 0],
+      ['steps', 0.5],
+      ['progress', 2],
+    ] as const) {
+      const original = status[field];
+      status[field] = value;
+      expect(validatePresentationWorld(spec, world).diagnostics[0]?.location?.path).toBe(
+        `player.FixtureStatus.${field}`,
+      );
+      status[field] = original;
+    }
+    for (const field of ['enabled', 'prompt', 'absent']) {
+      driven.clipProgress.value = { ...progress, field };
+      expect(validatePresentationWorld(spec, world).ok).toBe(false);
+    }
   });
 
   it('mixes two advancing poses on a real stop, freezes on pause and forgets the fade on restart', async () => {

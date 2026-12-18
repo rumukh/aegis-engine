@@ -118,6 +118,7 @@ describe('shared play-page body', () => {
     );
     for (const id of [
       'hud-objective',
+      'hud-narrative-status',
       'hud-prompt',
       'hud-subtitle',
       'hud-step-0',
@@ -127,6 +128,12 @@ describe('shared play-page body', () => {
     ])
       expect(compact.split(`id="${id}"`)).toHaveLength(2);
     expect(compact).not.toMatch(/id="(?:mission-status|session-menu)" open/);
+    expect(compact.indexOf('id="hud-narrative-status"')).toBeLessThan(
+      compact.indexOf('id="mission-status"'),
+    );
+    expect(standard.indexOf('id="hud-narrative-status"')).toBeGreaterThan(
+      standard.indexOf('class="narrative-overlay"'),
+    );
   });
   it('contains one of every host hook without taking ownership of the HTML document or boot script', () => {
     const body = renderGameChrome(GAME);

@@ -58,6 +58,8 @@ it('Cable Warden: the live station approach turns in Stalk and blends to Search 
             hash: string;
             pathLength: number;
             mode: string;
+            footstep: number;
+            footDistance: number;
             position: number[];
             facingZ: number;
             rotations: number[][];
@@ -69,6 +71,7 @@ it('Cable Warden: the live station approach turns in Stalk and blends to Search 
           const actor = a.adapter.presentation.entity('responder');
           const ai = a.world.query({has:['HorrorThreat']}).one().get('HorrorThreat');
           return {tick:a.tick(), hash:a.world.hash(), pathLength:ai.path.length, mode:ai.mode, facingZ:ai.facingZ,
+            footstep:ai.footstep, footDistance:ai.footDistance,
             position:actor.root.position.toArray(), rotations:${JSON.stringify(wardenJoints)}.map(j => actor.object.getObjectByName(j).quaternion.toArray())};
         })()`,
           );
@@ -114,7 +117,7 @@ it('Cable Warden: the live station approach turns in Stalk and blends to Search 
             const travel = Math.hypot(...frame.position.map((v, i) => v - previous.position[i]!));
             expect(travel).toBeCloseTo(0.025 * (tick - previous.tick), 10);
           } else expect(frame.position).toEqual(previous.position);
-          expectApproachPose(animations, tick, frame.rotations);
+          expectApproachPose(animations, tick, frame.rotations, frame);
           if (tick === 5348 || tick === 5349) expect(frame.hash).toBe(approachHashes[tick]);
           if (tick === 5353) expect(await sample()).toEqual(frame);
           await capture(tick);

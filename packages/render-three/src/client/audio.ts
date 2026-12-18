@@ -30,6 +30,7 @@ export interface AudioOptions {
   spatial?: {
     listener(): { position: Vec3; forward: Vec3; up: Vec3 };
     position?(entity: string): Vec3;
+    occluded?(source: Vec3): boolean;
     matches?(condition: StateCondition): boolean;
   };
   contextFactory?(): AudioContext;
@@ -54,6 +55,8 @@ interface Voice {
   source: AudioBufferSourceNode;
   gain?: GainNode;
   panner?: PannerNode;
+  filter?: BiquadFilterNode;
+  blocked?: boolean;
   spatial?: SpatialAudioSpec;
   cue?: number;
   voiceGroup?: string;
@@ -160,7 +163,9 @@ export function createAudio(options: AudioOptions): AudioController {
   const cleanup = cleanupAudioActions;
   const release = (voice: Voice, stop = true): unknown[] => {
     voices.delete(voice);
-    return releaseAudioVoice(voice, stop);
+    const errors = releaseAudioVoice(voice, stop);
+    if (voice.filter !== undefined) errors.push(...cleanup([() => voice.filter?.disconnect()]));
+    return errors;
   };
   const stopAll = (): unknown[] => [...voices].flatMap((voice) => release(voice));
   const checkCleanup = (errors: readonly unknown[]): void => {
@@ -204,12 +209,17 @@ export function createAudio(options: AudioOptions): AudioController {
   };
   const move = (voice: Voice): void => {
     if (voice.panner === undefined || voice.spatial === undefined) return;
-    writeVector(
-      voice.panner.positionX,
-      voice.panner.positionY,
-      voice.panner.positionZ,
-      position(voice.spatial),
-    );
+    const point = position(voice.spatial);
+    writeVector(voice.panner.positionX, voice.panner.positionY, voice.panner.positionZ, point);
+    const cutoff = voice.spatial.occludedLowpassHz;
+    if (voice.filter === undefined || cutoff === undefined || context === undefined) return;
+    const blocked = options.spatial!.occluded!(point);
+    if (voice.blocked === blocked) return;
+    const hz = blocked ? Math.min(cutoff, context.sampleRate / 2) : context.sampleRate / 2;
+    const frequency = voice.filter.frequency;
+    if (voice.blocked === undefined) frequency.value = hz;
+    else frequency.setTargetAtTime(hz, context.currentTime, 0.025);
+    voice.blocked = blocked;
   };
   const ramp = (voice: Voice, volume: number, seconds: number): void => {
     if (context === undefined || voice.gain === undefined) return;
@@ -281,8 +291,14 @@ export function createAudio(options: AudioOptions): AudioController {
         voice.panner.refDistance = spatial.refDistance ?? 1.5;
         voice.panner.maxDistance = spatial.maxDistance ?? 22;
         voice.panner.rolloffFactor = spatial.rolloffFactor ?? 1;
+        if (spatial.occludedLowpassHz !== undefined) {
+          voice.filter = context.createBiquadFilter();
+          voice.filter.type = 'lowpass';
+          voice.filter.Q.value = 0;
+          voice.gain.connect(voice.filter);
+          voice.filter.connect(voice.panner);
+        } else voice.gain.connect(voice.panner);
         move(voice);
-        voice.gain.connect(voice.panner);
         voice.panner.connect(master);
       }
       voice.source.onended = () => {
@@ -333,6 +349,8 @@ export function createAudio(options: AudioOptions): AudioController {
   };
   const sync = (): void => {
     for (const clip of spatialClips) {
+      if (clip.spatial?.occludedLowpassHz !== undefined && options.spatial?.occluded === undefined)
+        throw new Error('Occluded audio needs a spatial.occluded callback from the level adapter.');
       if (
         clip.spatial !== undefined &&
         'entity' in clip.spatial.target &&

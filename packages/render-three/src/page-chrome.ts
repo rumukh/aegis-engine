@@ -230,6 +230,15 @@ export const PAGE_STYLE = `
   [data-layout="cinematic"] .eyebrow { font-size: .6rem; }
   [data-layout="cinematic"] .session-controls { padding: .5rem .7rem; }
   [data-layout="cinematic"] #mission-status[open] .objective-steps { display: block; }
+  [data-layout="cinematic"] #hud-narrative-status {
+    margin: .5rem 0 0; padding: .4rem 0 0; border-top: 1px solid var(--edge);
+    font-size: .75rem; color: var(--accent); font-variant-numeric: tabular-nums;
+  }
+  [data-layout="cinematic"] #hud-narrative-status[data-alert="true"] {
+    border-top-color: #ffb568; color: #ffcb8e; font-weight: 650;
+  }
+  [data-layout="cinematic"] #hud-prompt { border-left: .2rem solid var(--accent); text-wrap: balance; }
+  [data-layout="cinematic"] #hud-subtitle { text-wrap: balance; }
   .compact-menu > summary { font-size: .75rem; color: var(--dim); padding: .2rem 0; }
   .compact-menu[open] > summary { margin-bottom: .4rem; }
   #mission-status { margin-top: .35rem; }
@@ -378,6 +387,7 @@ export function renderGameChrome(options: GameChromeOptions): string {
   const compact = manifest?.ui?.layout === 'cinematic';
   const tactical = manifest?.ui?.layout === 'tactical';
   const inputNotice = '<p id="hud-input" role="status" aria-live="polite" hidden></p>';
+  const narrativeStatus = '<p id="hud-narrative-status" role="status" hidden></p>';
   const ending = manifest?.ui?.lossEnding;
   const win = manifest?.ui?.winEnding;
   const controls = [
@@ -397,6 +407,7 @@ ${mode === 'fps' ? '    <div id="crosshair" aria-hidden="true"></div>\n' : ''}  
         <div class="hud-heading"><a class="back-link" href="${localUrl(options.backHref)}"><span aria-hidden="true">← </span>All games</a><p class="eyebrow">${escape(manifest?.ui?.eyebrow ?? MODE_LABELS[mode])}</p></div>
         <h1 id="game-title">${escape(title)}</h1>
         ${tactical ? '' : `<p id="hud-objective">${escape(objective)}</p>`}
+${compact ? `        ${narrativeStatus}\n` : ''}\
 ${compact ? '        <details class="compact-menu" id="mission-status"><summary>Status</summary>\n' : ''}\
         <div class="health-readout" id="health-readout" hidden><span class="readout-label">Health</span><output id="hud-health">—</output><meter id="hud-health-bar" min="0" max="100" value="100" aria-label="Health"></meter></div>
 ${tactical ? `        <details class="compact-menu" id="mission-status"><summary id="hud-next">${escape(steps[0]?.label ?? 'Objectives')}</summary><p id="hud-objective">${escape(objective)}</p>\n` : ''}\
@@ -417,7 +428,7 @@ ${tactical ? inputNotice : ''}
 ${compact ? '        </details>\n' : ''}\
       </nav>
     </div>
-    <div class="narrative-overlay"><p id="hud-narrative-status" role="status" hidden></p><p id="hud-prompt" hidden></p><p id="hud-subtitle" role="status" aria-live="polite" hidden></p></div>
+    <div class="narrative-overlay">${compact ? '' : narrativeStatus}<p id="hud-prompt" hidden></p><p id="hud-subtitle" role="status" aria-live="polite" hidden></p></div>
     ${tactical ? '' : inputNotice}
 ${
   ending === undefined

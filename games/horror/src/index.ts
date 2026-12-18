@@ -6,5 +6,6 @@ export {
   CROUCH_SPEED,
   SPRINT_SPEED,
   INTERACTION_RANGE,
+  SELECTIONS,
 } from './systems.js';
 export { clearSight, stationPath } from './navigation.js';

@@ -1,4 +1,4 @@
-import { createSchedule } from '@aegis/core';
+import { createSchedule, Transform } from '@aegis/core';
 import type { ModePlugin } from '@aegis/harness';
 import {
   FPS_COMPONENTS,
@@ -9,8 +9,8 @@ import {
   FpsViewProvider,
   initFloorplan,
 } from '@aegis/mode-fps';
-import { HORROR_COMPONENTS } from './components.js';
-import { HORROR_SYSTEMS } from './systems.js';
+import { HORROR_COMPONENTS, HorrorInteractable, HorrorThreat } from './components.js';
+import { HORROR_SYSTEMS, interactionPoint } from './systems.js';
 
 // Every horror event carries the subject's name, world position and authoritative tick.
 const subject = {
@@ -59,5 +59,12 @@ export const nullMeridianPlugin: ModePlugin = {
   }),
   init: initFloorplan,
   systems: () => createSchedule().addAll(FPS_SYSTEMS).addAll(HORROR_SYSTEMS),
-  view: () => new FpsViewProvider(),
+  view: () =>
+    new FpsViewProvider((target) => {
+      if (target.has(HorrorInteractable)) return { point: interactionPoint(target) };
+      if (!target.has(HorrorThreat)) return undefined;
+      // Match the torso sample used by the live responder visibility check, not the feet.
+      const { position } = target.get(Transform);
+      return { point: { ...position, y: position.y + 1.3 }, size: { width: 0.76, height: 1.4 } };
+    }),
 };

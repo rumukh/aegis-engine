@@ -32,6 +32,10 @@ export function checkEventBindings(
     return undefined;
   }
   manifest.effects?.forEach((e, i) => payload(e.event, `effects[${i}].event`));
+  manifest.objects?.forEach((object, i) => {
+    if (object.revealAfter !== undefined)
+      payload(object.revealAfter.event, `objects[${i}].revealAfter.event`);
+  });
   const hud = manifest.hud;
   if (hud !== undefined) {
     payload(hud.winEvent, 'hud.winEvent');

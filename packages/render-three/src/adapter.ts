@@ -21,7 +21,7 @@ import { isSharedResource } from './resources.js';
 import { PresentationRuntime } from './presentation/runtime.js';
 import type { PresentationFrame } from './presentation/runtime.js';
 import type { PresentationAssets } from './presentation/assets.js';
-import type { PresentationManifest, QualityTier } from './presentation/schema.js';
+import type { PresentationManifest, QualityTier, Vec3 } from './presentation/schema.js';
 import { ContentLights, checkLightBudget } from './presentation/runtime-lights.js';
 
 /** Options for constructing a {@link RenderAdapter}. */
@@ -30,6 +30,8 @@ export interface RenderAdapterOptions {
   aspect?: number;
   /** Clear colour as `#rrggbb`. Defaults to the mode's convention. */
   background?: string;
+  /** Materialize a replaced FPS floorplan only while the collision overlay is visible. */
+  deferHiddenLevel?: boolean;
   /** Optional, already-loaded visual content. Asset loading stays outside the adapter. */
   presentation?: {
     manifest: PresentationManifest;
@@ -80,6 +82,8 @@ export interface RenderAdapter {
   resetPresentation?(): void;
   /** Switch an authored tactical camera between the full board and player focus. */
   setPlayerFocus?(enabled: boolean): void;
+  /** Is the direct path from the current camera to a sound source blocked by the level? */
+  audioOccluded?(source: Vec3): boolean;
   /** Update the camera projection for a new viewport size. */
   resize(width: number, height: number): void;
   /**

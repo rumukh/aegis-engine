@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  capsuleClearanceAt,
   extrudeFloorplan,
   cellCenterWorld,
   worldToCell,
@@ -88,6 +89,84 @@ describe('extrudeFloorplan', () => {
       legend: { '.': { solid: false, floor: 0, ceil: 4 } },
     };
     expect(() => extrudeFloorplan(spec)).toThrow(/not in the legend/);
+  });
+
+  it('rejects spans outside the open tile, out of order, touching, or not finite', () => {
+    const span = { bottom: 2, top: 2.5 };
+    const tile = { solid: false, floor: 0, ceil: 6, spans: [span] };
+    for (const invalid of [
+      { solid: true },
+      { door: true },
+      { spans: [{ bottom: 0, top: 1 }] },
+      { spans: [{ bottom: 3, top: 6 }] },
+      { spans: [{ bottom: 3, top: 3 }] },
+      { spans: [{ bottom: NaN, top: 3 }] },
+      { spans: [span, { bottom: 1, top: 1.5 }] },
+      { spans: [span, { bottom: 2.4, top: 3 }] },
+      { spans: [span, { bottom: 2.5, top: 3 }] },
+      { spans: Array.from({ length: 5 }, (_, i) => ({ bottom: i + 0.5, top: i + 1 })) },
+    ]) {
+      expect(() =>
+        extrudeFloorplan({
+          width: 1,
+          height: 1,
+          tileSize: 1,
+          origin: { x: 0, z: 0 },
+          rows: ['='],
+          legend: { '=': { ...tile, ...invalid } },
+        }),
+      ).toThrow('resources["fps.floorplan"].legend["="].spans');
+    }
+  });
+});
+
+describe('stacked spans', () => {
+  // The middle tile spans world x=[-1, 1], independent of the authored Y coordinates.
+  const grid = extrudeFloorplan({
+    width: 3,
+    height: 1,
+    tileSize: 2,
+    origin: { x: -2, z: 3 },
+    rows: ['.=.'],
+    legend: {
+      '.': { solid: false, floor: -1, ceil: 8 },
+      '=': {
+        solid: false,
+        floor: -1,
+        ceil: 8,
+        spans: [
+          { bottom: 2, top: 2.25 },
+          { bottom: 5, top: 5.25 },
+        ],
+      },
+    },
+  });
+
+  it('distinguishes a free gap, the side of a slab, and a height-free wall query', () => {
+    expect(circleHitsSolid(grid, 0, 3, 0.4)).toBe(false);
+    expect(capsuleClearanceAt(grid, 0, 3, 0.4, 2.25, 1.8)).toMatchObject({
+      floor: 2.25,
+      ceil: 5,
+      blocked: false,
+    });
+    expect(capsuleClearanceAt(grid, -1.3, 3, 0.4, 3.3, 1.8).blocked).toBe(true);
+    expect(capsuleClearanceAt(grid, -1.3, 3, 0.4, 3.2, 1.8).blocked).toBe(false);
+  });
+
+  it('clips sloping sight lines to both the tile exit and the requested range', () => {
+    const eye = { x: -2, y: 0, z: 3 };
+    const rising = { x: 0.6, y: 0.8, z: 0 };
+    expect(raycastGrid(grid, eye, rising, 2.5)).toEqual({ distance: 2.5, col: 1, row: 0 });
+    expect(raycastGrid(grid, eye, rising, 2.49)).toBeUndefined();
+    expect(raycastGrid(grid, eye, { x: 1, y: 0.5, z: 0 }, 4)).toBeUndefined();
+    expect(raycastGrid(grid, { ...eye, y: 2.1 }, { x: 1, y: 0, z: 0 }, 4)?.distance).toBe(1);
+  });
+
+  it('finds the nearest descending face and ignores a face the ray is leaving', () => {
+    const down = { x: 0, y: -1, z: 0 };
+    expect(raycastGrid(grid, { x: 0, y: 7, z: 3 }, down, 7)?.distance).toBe(1.75);
+    expect(raycastGrid(grid, { x: 0, y: 5.25, z: 3 }, down, 7)?.distance).toBe(0);
+    expect(raycastGrid(grid, { x: 0, y: 5, z: 3 }, down, 7)?.distance).toBe(2.75);
   });
 });
 

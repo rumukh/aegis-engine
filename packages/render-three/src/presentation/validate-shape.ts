@@ -120,6 +120,14 @@ export function validatePresentationShape(
     }
   };
   const condition = (v: unknown, p: string): void => stateField(v, p, true);
+  const clipProgress = (v: unknown, at: string): void => {
+    const progress = record(v, at, ['value', 'max', 'completeWhen']);
+    stateField(progress.value, `${at}.value`);
+    optional(progress, 'max', at, (value, path) =>
+      typeof value === 'number' ? positive(value, path) : stateField(value, path),
+    );
+    optional(progress, 'completeWhen', at, condition);
+  };
   const root = record(input, 'presentation', [
     'aegis',
     'assets',
@@ -146,12 +154,14 @@ export function validatePresentationShape(
   if (root.pipeline !== undefined) {
     const p = record(root.pipeline, 'pipeline', [
       'toneMapping',
+      'stableSpotLights',
       'exposure',
       'saturation',
       'bloom',
       'ambientOcclusion',
     ]);
     enumeration(p.toneMapping, 'pipeline.toneMapping', ['aces']);
+    optional(p, 'stableSpotLights', 'pipeline', bool);
     optional(p, 'exposure', 'pipeline', (v, at) => number(v, at, 0.05, 8));
     optional(p, 'saturation', 'pipeline', (v, at) => number(v, at, 0, 2));
     if (p.bloom !== undefined) {
@@ -211,12 +221,17 @@ export function validatePresentationShape(
       'src',
       'kind',
       'provenance',
+      'deduplicateFaces',
       'colorSpace',
       'filter',
       'frames',
     ]);
     unique(a.id, `${p}.id`, assetIds);
     enumeration(a.kind, `${p}.kind`, ['texture', 'gltf', 'audio']);
+    if (a.deduplicateFaces !== undefined) {
+      bool(a.deduplicateFaces, `${p}.deduplicateFaces`);
+      if (a.kind !== 'gltf') fail(`${p}.deduplicateFaces`, 'Only glTF models have triangle faces.');
+    }
     if (text(a.src, `${p}.src`) && !isAssetPath(a.src))
       fail(
         `${p}.src`,
@@ -357,6 +372,7 @@ export function validatePresentationShape(
       'frame',
       'mesh',
       'clip',
+      'clipProgress',
       'animations',
       'stateClips',
     ]);
@@ -393,10 +409,16 @@ export function validatePresentationShape(
     if (r.kind === 'model') {
       asset(r.mesh, `${p}.mesh`, 'gltf');
       optional(r, 'clip', p, text);
+      if (r.clipProgress !== undefined) {
+        const at = `${p}.clipProgress`;
+        if (r.clip === undefined || r.animations !== undefined || r.stateClips !== undefined)
+          fail(at, 'clipProgress requires a clip without animations or stateClips.');
+        clipProgress(r.clipProgress, at);
+      }
       if (r.stateClips !== undefined)
         list(r.stateClips, `${p}.stateClips`, 16).forEach((value, i) => {
           const at = `${p}.stateClips[${i}]`;
-          const clip = record(value, at, ['when', 'clip', 'timeScale', 'blendTicks']);
+          const clip = record(value, at, ['when', 'clip', 'timeScale', 'blendTicks', 'stride']);
           if (object(clip.when) && 'motion' in clip.when) {
             const when = record(clip.when, `${at}.when`, ['motion']);
             enumeration(when.motion, `${at}.when.motion`, ['moving', 'stationary']);
@@ -404,6 +426,21 @@ export function validatePresentationShape(
               fail(`${at}.when.motion`, 'Observed motion requires an entity binding.');
           } else condition(clip.when, `${at}.when`);
           text(clip.clip, `${at}.clip`);
+          if (clip.stride !== undefined) {
+            const path = `${at}.stride`;
+            const stride = record(clip.stride, path, [
+              'steps',
+              'distance',
+              'stepLength',
+              'settleWhen',
+            ]);
+            stateField(stride.steps, `${path}.steps`);
+            stateField(stride.distance, `${path}.distance`);
+            positive(stride.stepLength, `${path}.stepLength`);
+            optional(stride, 'settleWhen', path, condition);
+            if (stride.settleWhen !== undefined && !entityBound)
+              fail(`${path}.settleWhen`, 'A stop blend requires an entity binding.');
+          }
           optional(clip, 'timeScale', at, (v, path) => number(v, path, 0, 4));
           optional(clip, 'blendTicks', at, (v, path) => {
             if (number(v, path, 0, 600) && !Number.isInteger(v))
@@ -427,8 +464,17 @@ export function validatePresentationShape(
         ? ['shape']
         : r.kind === 'sprite'
           ? ['texture', 'frame', 'animations']
-          : ['mesh', 'clip', 'animations', 'stateClips'];
-    for (const k of ['shape', 'texture', 'frame', 'mesh', 'clip', 'animations', 'stateClips'])
+          : ['mesh', 'clip', 'clipProgress', 'animations', 'stateClips'];
+    for (const k of [
+      'shape',
+      'texture',
+      'frame',
+      'mesh',
+      'clip',
+      'clipProgress',
+      'animations',
+      'stateClips',
+    ])
       if (!own.includes(k) && r[k] !== undefined)
         fail(`${p}.${k}`, `Field does not apply to ${String(r.kind)}.`);
   };
@@ -442,6 +488,7 @@ export function validatePresentationShape(
     if (Array.isArray(r.scale)) r.scale.forEach((n, i) => positive(n, `${p}.scale[${i}]`));
   };
   const selectors = new Set<string>();
+  const namedModels = new Set<string>();
   for (const [i, value] of list(root.entities ?? [], 'entities', 256).entries()) {
     const p = `entities[${i}]`;
     const r = record(value, p, ['target', 'visual', 'pose', 'fit']);
@@ -454,6 +501,13 @@ export function validatePresentationShape(
     if (selectors.has(key)) fail(`${p}.target`, 'Duplicate entity selector.', RenderCode.Reference);
     selectors.add(key);
     visual(r.visual, `${p}.visual`, true);
+    if (
+      typeof t.name === 'string' &&
+      object(r.visual) &&
+      r.visual.kind === 'model' &&
+      r.visual.material === undefined
+    )
+      namedModels.add(t.name);
     optional(r, 'pose', p, pose);
     optional(r, 'fit', p, (v, at) => enumeration(v, at, ['bounds', 'authored']));
   }
@@ -473,12 +527,22 @@ export function validatePresentationShape(
       'motion',
       'instances',
       'visibleWhen',
+      'revealAfter',
     ]);
     unique(r.id, `${p}.id`, objects);
     visual(r.visual, `${p}.visual`);
     optional(r, 'pose', p, pose);
     optional(r, 'parallax', p, unit);
     optional(r, 'visibleWhen', p, condition);
+    optional(r, 'revealAfter', p, (v, path) => {
+      const reveal = record(v, path, ['event', 'delayTicks']);
+      text(reveal.event, `${path}.event`);
+      if (
+        number(reveal.delayTicks, `${path}.delayTicks`, 0, 36000) &&
+        !Number.isInteger(reveal.delayTicks)
+      )
+        fail(`${path}.delayTicks`, 'Expected whole ticks.');
+    });
     if (object(r.anchor))
       text(record(r.anchor, `${p}.anchor`, ['entity']).entity, `${p}.anchor.entity`);
     else optional(r, 'anchor', p, (v, at) => enumeration(v, at, ['world', 'camera']));
@@ -660,7 +724,13 @@ export function validatePresentationShape(
     optional(r, 'volume', 'audio', unit);
     optional(r, 'headroom', 'audio', unit);
     const spatial = (v: unknown, p: string): void => {
-      const s = record(v, p, ['target', 'refDistance', 'maxDistance', 'rolloffFactor']);
+      const s = record(v, p, [
+        'target',
+        'refDistance',
+        'maxDistance',
+        'rolloffFactor',
+        'occludedLowpassHz',
+      ]);
       const t = record(s.target, `${p}.target`, ['entity', 'position']);
       if ((t.entity === undefined) === (t.position === undefined))
         fail(`${p}.target`, 'Specify exactly one entity or position.');
@@ -669,6 +739,7 @@ export function validatePresentationShape(
       optional(s, 'refDistance', p, (v, at) => number(v, at, 0.01, 100));
       optional(s, 'maxDistance', p, (v, at) => number(v, at, 0.01, 1000));
       optional(s, 'rolloffFactor', p, (v, at) => number(v, at, 0, 4));
+      optional(s, 'occludedLowpassHz', p, (v, at) => number(v, at, 80, 16000));
       if (
         typeof (s.refDistance ?? 1.5) === 'number' &&
         typeof (s.maxDistance ?? 22) === 'number' &&
@@ -755,9 +826,15 @@ export function validatePresentationShape(
       'loseEvents',
       'steps',
       'bindings',
+      'alertWhen',
     ]);
     text(r.playerName, 'hud.playerName');
     text(r.winEvent, 'hud.winEvent');
+    if (r.alertWhen !== undefined) {
+      condition(r.alertWhen, 'hud.alertWhen');
+      if (!object(r.bindings) || r.bindings.status === undefined)
+        fail('hud.alertWhen', 'An alert condition requires hud.bindings.status.');
+    }
     list(r.loseEvents, 'hud.loseEvents', 32).forEach((v, i) => text(v, `hud.loseEvents[${i}]`));
     if (r.bindings !== undefined) {
       const b = record(r.bindings, 'hud.bindings', [
@@ -785,6 +862,7 @@ export function validatePresentationShape(
       'eyebrow',
       'cover',
       'layout',
+      'displays',
       'lossEnding',
       'winEnding',
     ]);
@@ -792,12 +870,45 @@ export function validatePresentationShape(
     optional(r, 'accent', 'ui', color);
     optional(r, 'eyebrow', 'ui', text);
     optional(r, 'cover', 'ui', (v, p) => asset(v, p, 'texture'));
+    if (r.displays !== undefined) {
+      const seen = new Set<string>();
+      for (const [i, value] of list(r.displays, 'ui.displays', 8).entries()) {
+        const at = `ui.displays[${i}]`;
+        const display = record(value, at, [
+          'entity',
+          'material',
+          'title',
+          'choices',
+          'selection',
+          'progress',
+        ]);
+        if (text(display.entity, `${at}.entity`)) {
+          if (!namedModels.has(display.entity))
+            fail(
+              `${at}.entity`,
+              'Bind a named model with its original glTF materials.',
+              RenderCode.Reference,
+            );
+          if (seen.has(display.entity))
+            fail(`${at}.entity`, 'Only one display per model is supported.');
+          seen.add(display.entity);
+        }
+        text(display.material, `${at}.material`);
+        text(display.title, `${at}.title`);
+        const choices = list(display.choices, `${at}.choices`, 32);
+        if (choices.length === 0) fail(`${at}.choices`, 'Provide at least one display label.');
+        choices.forEach((choice, n) => text(choice, `${at}.choices[${n}]`));
+        stateField(display.selection, `${at}.selection`);
+        clipProgress(display.progress, `${at}.progress`);
+      }
+    }
     if (r.winEnding !== undefined) {
       const p = 'ui.winEnding';
       const ending = record(r.winEnding, p, [
         'model',
         'clip',
         'camera',
+        'sun',
         'title',
         'message',
         'fadeSeconds',
@@ -814,6 +925,29 @@ export function validatePresentationShape(
       if (camera.eye === camera.target)
         fail(`${p}.camera`, 'Eye and target must name distinct nodes.');
       optional(camera, 'fov', `${p}.camera`, (v, at) => number(v, at, 20, 90));
+      if (ending.sun !== undefined) {
+        const at = `${p}.sun`;
+        const sun = record(ending.sun, at, [
+          'color',
+          'intensity',
+          'position',
+          'target',
+          'shadowRadius',
+        ]);
+        color(sun.color, `${at}.color`);
+        number(sun.intensity, `${at}.intensity`, 0, 100);
+        vector(sun.position, `${at}.position`);
+        vector(sun.target, `${at}.target`);
+        number(sun.shadowRadius, `${at}.shadowRadius`, 0.1, 1000);
+        const target = sun.target;
+        if (
+          Array.isArray(sun.position) &&
+          Array.isArray(target) &&
+          sun.position.every((v, i) => v === target[i])
+        )
+          fail(at, 'Sun position and target must differ.');
+        if (root.pipeline === undefined) fail(at, 'A shadowed sun needs the cinematic pipeline.');
+      }
       optional(ending, 'fadeSeconds', p, (v, at) => number(v, at, 0, 3));
       let previousEnd = 0;
       if (ending.captions !== undefined)

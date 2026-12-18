@@ -13,16 +13,25 @@
  * - `Trigger` volumes: the exit in cyan, the coolant hazard in red, both translucent.
  *
  * The camera is the mode's `FpsCamera` rig at `Transform.position + eyeHeight`, oriented by
- * `LookState` through the mode's own `forwardFromLook`, so the picture agrees with the semantic
- * frame and with where a hitscan ray actually goes.
+ * `LookState` through the mode's own `forwardFromLook`. It shares the semantic camera's forward
+ * direction but not its horizontal screen axis (see `SCREEN_HANDEDNESS`).
  * @packageDocumentation
  */
-import { AmbientLight, Group, HemisphereLight, PerspectiveCamera, PointLight, Scene } from 'three';
+import {
+  AmbientLight,
+  Group,
+  HemisphereLight,
+  PerspectiveCamera,
+  PointLight,
+  Scene,
+  Vector3,
+} from 'three';
 import type { Mesh } from 'three';
 import { Transform } from '@aegis/core';
-import type { GameMode, World } from '@aegis/core';
+import type { GameMode, Vec3 as WorldPoint, World } from '@aegis/core';
 import { Health, Model, Sprite, Trigger } from '@aegis/content';
 import type { TriggerData } from '@aegis/content';
+import type { ScreenPos, Viewport } from '@aegis/harness';
 import {
   FPS_COLLISION,
   CapsuleBody,
@@ -31,6 +40,7 @@ import {
   LookState,
   cellCenterWorld,
   forwardFromLook,
+  raycastGrid,
 } from '@aegis/mode-fps';
 import type { CollisionGrid } from '@aegis/mode-fps';
 import { BaseAdapter, ObjectPool, aspectOf, createModeScene } from '../adapter.js';
@@ -40,6 +50,7 @@ import type { VisualRole } from '../appearance.js';
 import { Primitives } from '../primitives.js';
 import { ForegroundScene } from '../render.js';
 import type { PresentationFrame } from '../presentation/runtime.js';
+import type { Vec3 } from '../presentation/schema.js';
 import { checkLightBudget } from '../presentation/runtime-lights.js';
 
 /** Thickness of the ground slab under a walkable cell, world units. */
@@ -68,6 +79,8 @@ export class FpsAdapter extends BaseAdapter {
   readonly #level = new Group();
   readonly #entities = new Group();
   readonly #cells: ObjectPool;
+  readonly #deferHiddenLevel: boolean;
+  #grid: CollisionGrid | undefined;
   readonly #pool: ObjectPool;
   readonly #eyeLight = new PointLight(0xffe9c8, 3.2, 22, 1.4);
 
@@ -78,6 +91,7 @@ export class FpsAdapter extends BaseAdapter {
     this.#entities.name = 'entities';
     this.scene.add(this.#level, this.#entities);
     this.#cells = new ObjectPool(this.#level);
+    this.#deferHiddenLevel = options.deferHiddenLevel === true;
     this.#pool = new ObjectPool(this.#entities);
     this.camera = new PerspectiveCamera(FALLBACK_FOV, options.aspect ?? 16 / 9, 0.1, 1000);
     this.camera.name = 'camera';
@@ -115,7 +129,7 @@ export class FpsAdapter extends BaseAdapter {
     this.#syncHitBoxes(world);
     this.#syncTriggers(world);
     this.#pool.sweep();
-    this.#syncCamera(world);
+    if (syncFpsCamera(world, this.camera)) this.#eyeLight.position.copy(this.camera.position);
     this.#syncOtherAnchors(world);
     this.finishPresentationSync(world);
     if (this.foreground !== undefined) {
@@ -134,6 +148,15 @@ export class FpsAdapter extends BaseAdapter {
     this.foreground?.syncLighting(this.scene);
   }
 
+  audioOccluded([x, y, z]: Vec3): boolean {
+    if (this.#grid === undefined)
+      throw new Error('[aegis:audio] FPS occlusion requires a mounted collision grid.');
+    const eye = this.camera.position;
+    const dir = { x: x - eye.x, y: y - eye.y, z: z - eye.z };
+    // With the unnormalized displacement as direction, t=1 is the emitter itself.
+    return raycastGrid(this.#grid, eye, dir, 1 - 1e-6) !== undefined;
+  }
+
   resize(width: number, height: number): void {
     this.camera.aspect = aspectOf(width, height);
     this.camera.updateProjectionMatrix();
@@ -141,6 +164,7 @@ export class FpsAdapter extends BaseAdapter {
 
   override dispose(): void {
     if (this.disposed) return;
+    this.#grid = undefined;
     this.#cells.clear();
     this.#pool.clear();
     this.#primitives.dispose();
@@ -154,6 +178,11 @@ export class FpsAdapter extends BaseAdapter {
    */
   #syncLevel(world: World): void {
     const grid = world.getResource(FPS_COLLISION);
+    this.#grid = grid;
+    if (this.#deferHiddenLevel && !this.#level.visible) {
+      if (this.#cells.size > 0) this.#cells.clear();
+      return;
+    }
     this.#cells.begin();
     if (grid !== undefined && grid.width > 0) {
       for (let row = 0; row < grid.height; row++) {
@@ -193,6 +222,16 @@ export class FpsAdapter extends BaseAdapter {
     ground.position.set(centre.x, cell.floor - GROUND_THICKNESS / 2, centre.z);
     const groundMaterial = this.#primitives.roleMaterial(role);
     ground.material = this.presentation?.surface(role, groundMaterial) ?? groundMaterial;
+
+    cell.spans?.forEach(({ bottom, top }, index) => {
+      const slab = this.#cells.claim<Mesh>(`span:${col}:${row}:${index}`, () =>
+        this.#primitives.boxMesh(resolveAppearance({ role: 'floor' })),
+      );
+      slab.scale.set(size, top - bottom, size);
+      slab.position.set(centre.x, (bottom + top) / 2, centre.z);
+      const material = this.#primitives.roleMaterial('floor');
+      slab.material = this.presentation?.surface('floor', material) ?? material;
+    });
 
     const ceiling = this.#cells.claim(`ceiling:${col}:${row}`, () =>
       this.#primitives.boxMesh(resolveAppearance({ role: 'ceiling' })),
@@ -323,31 +362,44 @@ export class FpsAdapter extends BaseAdapter {
       });
     }
   }
+}
 
-  /** Place the perspective camera at the eye and orient it by the look state. */
-  #syncCamera(world: World): void {
-    const rig = world.query({ has: [FpsCamera, Transform, LookState] }).first();
-    if (rig === undefined) return;
-    const config = rig.get(FpsCamera);
-    const look = rig.get(LookState);
-    const position = rig.get(Transform).position;
-    const forward = forwardFromLook(look.yawDeg, look.pitchDeg);
-    const eyeY = position.y + config.eyeHeight;
+/** Aim both the live and headless render cameras from the same rig. */
+function syncFpsCamera(world: World, camera: PerspectiveCamera): boolean {
+  const rig = world.query({ has: [FpsCamera, Transform, LookState] }).first();
+  if (rig === undefined) return false;
+  const config = rig.get(FpsCamera);
+  const look = rig.get(LookState);
+  const position = rig.get(Transform).position;
+  const forward = forwardFromLook(look.yawDeg, look.pitchDeg);
+  const eyeY = position.y + config.eyeHeight;
 
-    this.camera.fov = config.fovDegrees > 0 ? config.fovDegrees : FALLBACK_FOV;
-    this.camera.near = config.near;
-    this.camera.far = config.far;
-    this.camera.position.set(position.x, eyeY, position.z);
-    this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(position.x + forward.x, eyeY + forward.y, position.z + forward.z);
-    this.camera.updateProjectionMatrix();
-    // `lookAt` writes the quaternion; `matrixWorld` (and its inverse, which is what a projection
-    // reads) is only refreshed by a render. Anything that projects between `sync` and the next
-    // `renderer.render` — `aegis.project`, and every test in this package — would otherwise
-    // measure against the previous frame's camera. Same staleness the iso adapter already guards.
-    this.camera.updateMatrixWorld(true);
-    this.#eyeLight.position.set(position.x, eyeY, position.z);
-  }
+  camera.fov = config.fovDegrees > 0 ? config.fovDegrees : FALLBACK_FOV;
+  camera.near = config.near;
+  camera.far = config.far;
+  camera.position.set(position.x, eyeY, position.z);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(position.x + forward.x, eyeY + forward.y, position.z + forward.z);
+  camera.updateProjectionMatrix();
+  // `lookAt` writes the quaternion, but projection needs the inverse world matrix before a render.
+  camera.updateMatrixWorld(true);
+  return true;
+}
+
+/**
+ * Project one world point through the FPS render camera without building a scene or drawing pixels.
+ * Returns null without a rig or outside its depth range; x/y may lie beyond the viewport edges.
+ */
+export function projectFpsPoint(
+  world: World,
+  point: WorldPoint,
+  { width, height }: Viewport,
+): ScreenPos | null {
+  const camera = new PerspectiveCamera(FALLBACK_FOV, aspectOf(width, height));
+  if (!syncFpsCamera(world, camera)) return null;
+  const ndc = new Vector3(point.x, point.y, point.z).project(camera);
+  if (!Number.isFinite(ndc.z) || ndc.z < -1 || ndc.z > 1) return null;
+  return { x: ((ndc.x + 1) / 2) * width, y: ((1 - ndc.y) / 2) * height };
 }
 
 /** Create the first-person adapter. */

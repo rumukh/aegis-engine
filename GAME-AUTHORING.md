@@ -459,6 +459,34 @@ its transforms are still local. The same expansion powers validation and instant
 resolving each prefab once per operation. Literal examples and refusal cases are executable
 in [`packages/content/src/prefab.test.ts`](./packages/content/src/prefab.test.ts).
 
+### 2.9 FPS: walk over and under a bridge
+
+In `resources["fps.floorplan"].legend`, give an open tile a solid slab. The
+[bridge scene](./packages/mode-fps/test/fixtures/bridge.scene.json) uses
+`"=": { "solid": false, "floor": 0, "ceil": 6, "spans": [{ "bottom": 2.2, "top": 2.5 }] }`.
+Each `=` fills one tile in X/Z **only between those absolute world Y heights**. The lower
+route still has its floor at 0. A capsule can land on top at 2.5 or jump against the underside
+at 2.2. `Transform.position` is the feet; leave at least `CapsuleBody.height` of clear space
+on each route. `tileSize` scales X/Z, not Y. `origin` is the southwest cell centre; row 0 is north.
+
+Run the [script](./packages/mode-fps/test/fixtures/bridge.input) from the built checkout:
+
+```sh
+npx --no-install aegis run packages\mode-fps\test\fixtures\bridge.scene.json --input packages\mode-fps\test\fixtures\bridge.input --ticks 170 --json
+npx --no-install aegis inspect packages\mode-fps\test\fixtures\bridge.scene.json --input packages\mode-fps\test\fixtures\bridge.input --tick 50 --query "has:CapsuleBody" --resources none --json
+```
+
+Repeat `inspect` with `--tick 150`. At both ticks the walker is grounded near `(x, z) = (6, 4)`,
+first on the deck and then underneath. At tick 153 its head touches the slab and upward velocity
+is zero. The first jump uses `FpsController.jumpSpeed: 12`; there is no automatic step onto a slab.
+
+`aegis validate` checks the field shapes. At init, before tick 0, the mode checks up to four
+spans per open, non-door tile: finite `floor < bottom < top < ceil`, lowest first, with a gap
+between spans. These are static, full-tile solids, not slopes or moving platforms. `raycastGrid`
+sees their sides and both faces. Use `capsuleClearanceAt(grid, x, z, radius, feet, height)` for
+support and headroom across the footprint; the height-free `floorHeightAt`, `ceilHeightAt` and
+`circleHitsSolid` still report the base floor, base ceiling and full columns respectively.
+
 ---
 
 ## 3. The composed-plugin pattern

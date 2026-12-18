@@ -13,6 +13,8 @@ export interface StateCondition extends StateField {
 }
 export interface PipelineSpec {
   toneMapping: 'aces';
+  /** Keep gated spot and shadow counts fixed in the material programs. */
+  stableSpotLights?: boolean;
   exposure?: number;
   saturation?: number;
   bloom?: { strength: number; radius: number; threshold: number };
@@ -53,7 +55,8 @@ export type AssetSpec =
       /** Normalized rectangles in top-left image coordinates. */
       frames?: Readonly<Record<string, readonly [number, number, number, number]>>;
     })
-  | (AssetBase & { kind: 'gltf' | 'audio' });
+  | (AssetBase & { kind: 'gltf'; deduplicateFaces?: boolean })
+  | (AssetBase & { kind: 'audio' });
 export interface MaterialSpec {
   id: string;
   shading: 'standard' | 'unlit';
@@ -81,11 +84,28 @@ export interface SpriteSequence {
   frames: readonly string[];
   frameTicks: number;
 }
+export interface ClipProgress {
+  value: StateField;
+  /** A positive number or numeric field. Omit for a normalized value. */
+  max?: number | StateField;
+  /** Sample the last key even if value resets after completion. */
+  completeWhen?: StateCondition;
+}
+export interface ModelStride {
+  /** Completed steps, two per loop, and travel within the current step. */
+  steps: StateField;
+  distance: StateField;
+  stepLength: number;
+  /** Allow a short final stride to enter the stop blend before the next stationary sample. */
+  settleWhen?: StateCondition;
+}
 export type ObservedMotion = 'moving' | 'stationary';
 export interface ModelStateClip {
   /** Motion reads the bound entity's displacement between distinct world ticks, not its AI. */
   when: StateCondition | { motion: ObservedMotion };
   clip: string;
+  /** Drive gait phase from simulation distance; timeScale advances the outgoing fade only. */
+  stride?: ModelStride;
   timeScale?: number;
   /** Crossfade from the outgoing loop over this many simulation ticks on entry (default: cut). */
   blendTicks?: number;
@@ -104,6 +124,8 @@ export type VisualSpec =
       mesh: string;
       material?: string;
       clip?: string;
+      /** Seek clip directly instead of looping. Exclusive with animations and stateClips. */
+      clipProgress?: ClipProgress;
       animations?: Readonly<Partial<Record<SpriteState, string>>>;
       /** First matching condition selects a looping clip; event effects still take priority. */
       stateClips?: readonly ModelStateClip[];
@@ -129,6 +151,8 @@ export interface Decoration {
   motion?: Motion;
   instances?: readonly Pose[];
   visibleWhen?: StateCondition;
+  /** Reveal once per generation, measured from the original event rather than its delivery. */
+  revealAfter?: { event: string; delayTicks: number };
 }
 export interface EventEffect {
   event: string;
@@ -148,6 +172,8 @@ export interface SpatialAudioSpec {
   refDistance?: number;
   maxDistance?: number;
   rolloffFactor?: number;
+  /** FPS only: low-pass cutoff while level geometry obstructs the direct path. */
+  occludedLowpassHz?: number;
 }
 export interface CaptionSpec {
   text: string;
@@ -187,9 +213,19 @@ export interface HudSpec {
   winEvent: string;
   loseEvents: readonly string[];
   steps?: readonly { id: string; label: string; event: string }[];
+  alertWhen?: StateCondition;
   bindings?: Partial<
     Record<'objective' | 'prompt' | 'subtitle' | 'subtitleUntil' | 'status', StateField>
   >;
+}
+export interface WorldDisplaySpec {
+  entity: string;
+  /** Name of a single mesh material in the bound glTF, not a library material ID. */
+  material: string;
+  title: string;
+  selection: StateField;
+  choices: readonly string[];
+  progress: ClipProgress;
 }
 export interface LossEndingSpec {
   title?: string;
@@ -201,6 +237,8 @@ export interface WinEndingSpec {
   model: string;
   clip: string;
   camera: { eye: string; target: string; fov?: number };
+  /** Directional key casting shadows over a bounded part of this set, in world units. */
+  sun?: { color: string; intensity: number; position: Vec3; target: Vec3; shadowRadius: number };
   title: string;
   message: string;
   fadeSeconds?: number;
@@ -250,6 +288,7 @@ export interface PresentationManifest {
     eyebrow?: string;
     cover?: string;
     layout?: 'standard' | 'cinematic' | 'tactical';
+    displays?: readonly WorldDisplaySpec[];
     lossEnding?: LossEndingSpec;
     winEnding?: WinEndingSpec;
   };

@@ -117,6 +117,7 @@ describe('game-facing HUD', () => {
     const hud = createHud(root, {
       spec: {
         ...SPEC,
+        alertWhen: { ...field('threat'), equals: 'Movement' },
         bindings: {
           objective: field('objective'),
           prompt: field('prompt'),
@@ -132,11 +133,14 @@ describe('game-facing HUD', () => {
     expect(get('hud-objective').textContent).toBe('Find the relay');
     expect(get('hud-prompt').textContent).toBe('[E] Restore power');
     expect(get('hud-narrative-status').textContent).toBe('Listening');
+    expect(get('hud-narrative-status').attributes.get('data-alert')).toBe('false');
     expect(get('hud-subtitle').textContent).toBe('Stay quiet');
     expect(world.hash()).toBe(hash);
+    world.getOrThrow(player, Status).threat = 'Movement';
     world.getOrThrow(player, Status).until = 0;
     hud.setStats('fps', world);
     expect(get('hud-subtitle').textContent).toBe('Environment: A pipe creaks');
+    expect(get('hud-narrative-status').attributes.get('data-alert')).toBe('true');
     hud.reset();
     expect(get('hud-subtitle').hidden).toBe(true);
     expect(get('hud-prompt').hidden).toBe(true);

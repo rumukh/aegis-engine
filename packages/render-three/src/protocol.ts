@@ -1,9 +1,9 @@
 /**
  * The dev server's wire protocol, shared by the Node process and the page.
  *
- * The browser never receives simulation *objects* — only a `WorldSnapshot`, which CHARTER
- * principle 4 already guarantees is plain JSON. The page rebuilds a throwaway `World` from it and
- * renders that. The renderer therefore holds a different world from the simulation and could not
+ * The browser never receives simulation *objects* — only plain JSON. Named pages can negotiate
+ * resource deltas; the page reconstructs a full `WorldSnapshot` before rebuilding a `World` to
+ * render. The renderer therefore holds a different world from the simulation and could not
  * write to it even if it tried; non-interference is structural here, not a convention.
  * @packageDocumentation
  */
@@ -85,11 +85,35 @@ export interface FrameResponse {
   snapshot: WorldSnapshot;
   /** Events emitted since the previous frame response. */
   events: readonly EventLine[];
-  /** Render-only restart generation, present only when presentation is configured. */
+  /** Render-only restart generation, present for named clients or configured presentation. */
   generation?: number;
   /** Full sequenced history captured atomically with this snapshot, only on a hydration request. */
   eventHistory?: readonly EventLine[];
+  /** Opaque version of the resources in this page's negotiated frame, never an input receipt. */
+  resourceVersion?: string;
 }
+
+export function validResourceVersion(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
+/** Complete replacements in one same-length array field, never writes into a live world. */
+export interface FrameResourcePatch {
+  base: string;
+  resource: string;
+  field: string;
+  entries: readonly (readonly [index: number, value: unknown])[];
+}
+
+/** Only a named POST /frame with an acknowledged resourceBase can receive a delta. */
+export interface FrameDelta extends Omit<FrameResponse, 'snapshot'> {
+  snapshotDelta: Omit<WorldSnapshot, 'resources'>;
+  /** Without a patch this must equal the acknowledged base. */
+  resourceVersion: string;
+  resourcePatch?: FrameResourcePatch;
+}
+
+export type FrameWireResponse = FrameResponse | FrameDelta;
 
 /** Session commands that are not gameplay input. */
 export type ControlCommand = 'pause' | 'resume' | 'toggle' | 'step' | 'restart';

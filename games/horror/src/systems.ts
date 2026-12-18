@@ -1,5 +1,5 @@
 import { Name, Transform } from '@aegis/core';
-import type { EntityView, System, World } from '@aegis/core';
+import type { EntityView, System, Vec3, World } from '@aegis/core';
 import {
   atan2,
   clamp,
@@ -154,7 +154,7 @@ export const footstepSystem: System = {
   },
 };
 
-const SELECTIONS: Readonly<Record<string, readonly string[]>> = {
+export const SELECTIONS: Readonly<Record<string, readonly string[]>> = {
   power: ['RESCUE BUS', 'HABITAT HEAT', 'MEDICAL / ARCHIVE'],
   coolant: ['PRESSURE SUPPLY', 'COOLANT RETURN', 'EMERGENCY BYPASS'],
   uplink: ['RESCUE NETWORK', 'INDEPENDENT CAPSULE'],
@@ -317,6 +317,12 @@ function useInteraction(world: World, player: EntityView, target: EntityView, ti
   }
 }
 
+/** The wall control is above its floor-level model origin. */
+export function interactionPoint(target: EntityView): Vec3 {
+  const position = target.get(Transform).position;
+  return { ...position, y: position.y + 1.2 };
+}
+
 export const interactionSystem: System = {
   name: 'horror.interaction',
   phase: 'postUpdate',
@@ -355,8 +361,7 @@ export const interactionSystem: System = {
       const data = target.get(HorrorInteractable);
       if (data.used && !['arrival', 'maintenance', 'triage', 'recorder'].includes(data.kind))
         continue;
-      const position = target.get(Transform).position;
-      const point = { ...position, y: position.y + 1.2 };
+      const point = interactionPoint(target);
       const difference = sub3(point, eye);
       const distance = length3(difference);
       if (
