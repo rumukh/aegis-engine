@@ -1,6 +1,9 @@
 import { setImmediate as settle } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PerspectiveCamera, Scene } from 'three';
+import { Transform } from '@aegis/core';
 import { PlatformerCollision, platformerPlugin } from '@aegis/mode-platformer';
+import type { GraphicsFrame, GraphicsLoader } from '../graphics.js';
 import type {
   EventLine,
   FrameDelta,
@@ -17,6 +20,7 @@ import { PLATFORMER_SCENE } from '../testing/scenes.js';
 import { buildTestWorld } from '../testing/world.js';
 import { boot } from './boot.js';
 import type { AegisDebugHandle } from './boot.js';
+import { bootStatic } from './static-boot.js';
 import type { InputPacket } from '../live-input.js';
 import { virtualGamepad } from '../testing/gamepad.js';
 import { createLiveSession } from '../session.js';
@@ -39,6 +43,7 @@ vi.mock('../presentation/pipeline.js', async (importOriginal) => ({
 vi.mock('three', async (importOriginal) => ({
   ...(await importOriginal<typeof import('three')>()),
   WebGLRenderer: class {
+    debug = {};
     info = { render: { calls: 0, triangles: 0 } };
     setPixelRatio(): void {}
     forceContextLoss(): void {}
@@ -209,19 +214,219 @@ async function display(collect = true): Promise<void> {
   }
 }
 
-async function launch(profile: PresentationManifest | undefined): Promise<void> {
+async function launch(
+  profile: PresentationManifest | undefined,
+  loadGraphics?: GraphicsLoader,
+): Promise<void> {
   boot({
     gameId: 'demo',
     mode: 'platformer',
     title: 'Response ordering',
     objective: 'Open the gate',
     api: '../../api/demo',
+    loadGraphics,
     ...(profile === undefined
       ? {}
       : { presentation: { manifest: profile, baseUrl: '../../assets/demo/' } }),
   });
   await settle();
 }
+
+describe('game-owned graphics', () => {
+  it('keeps a custom camera current, separates join history from live events and waits for first draw', async () => {
+    const camera = new PerspectiveCamera();
+    const scene = new Scene();
+    const frame = vi.fn<(frame: GraphicsFrame) => void>();
+    const reset = vi.fn();
+    const render = vi.fn();
+    const dispose = vi.fn();
+    const defaultRender = vi.fn();
+    await launch(undefined, async () => ({
+      default: ({ renderer }) => {
+        renderer.render = defaultRender;
+        return {
+          view: { camera, scene },
+          sync(world) {
+            camera.position.set(world.tick, 0, 10);
+          },
+          frame,
+          reset,
+          render,
+          dispose,
+        };
+      },
+    }));
+    await display();
+    const request = takeRequest('frame');
+    expect(JSON.parse(request.body!).presentationGeneration).toBeNull();
+    const past = { tick: 3, type: 'opened', sequence: 0, data: { door: 5 } };
+    await answer(request, response(5, 0, [past]));
+    expect(debug().presentation()).toMatchObject({ status: 'loading' });
+    expect(debug().project(5, 0, 0)).toEqual({ x: 640, y: 360 });
+    expect(frame).not.toHaveBeenCalled();
+    await display();
+    await debug().ready;
+    expect(debug().adapter.scene).toBe(scene);
+    expect(debug().presentation()).toMatchObject({ graphics: { base: 'custom', draw: 'game' } });
+    expect(scene.children).toHaveLength(0);
+    expect(camera.aspect).toBeCloseTo(16 / 9);
+    expect(frame.mock.calls[0]![0]).toMatchObject({
+      tick: 5,
+      history: [past],
+      events: [],
+      deltaSeconds: 0,
+    });
+    const fresh = { tick: 6, type: 'another', sequence: 1, data: { door: 6 } };
+    await answer(takeRequest('frame'), response(7, 0, [fresh], true));
+    expect(debug().project(7, 0, 0)).toEqual({ x: 640, y: 360 });
+    await display();
+    await display();
+    expect(frame.mock.calls[1]![0]).toMatchObject({
+      history: undefined,
+      events: [fresh],
+      paused: true,
+      deltaSeconds: 0,
+    });
+    expect(frame.mock.calls[2]![0].events).toEqual([]);
+    await answer(takeRequest('frame'), response(0, 1));
+    await display();
+    expect(reset).toHaveBeenCalledOnce();
+    expect(frame.mock.calls[3]![0]).toMatchObject({ generation: 1, tick: 0, deltaSeconds: 0 });
+    expect(render).toHaveBeenCalledTimes(4);
+    expect(defaultRender).not.toHaveBeenCalled();
+    globalEvents.dispatchEvent(new Event('beforeunload'));
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('layers a game pass over real bindings without skipping frames during a pending receipt', async () => {
+    const draws: string[] = [];
+    const profile = runtimeManifest({
+      objects: manifest.objects,
+      pipeline: { toneMapping: 'aces' },
+    });
+    cinematic.render.mockImplementation(() => draws.push('cinematic'));
+    await launch(profile, async () => ({
+      default: ({ useMode, assets }) => {
+        const view = useMode();
+        expect(view.presentation?.assets).toBe(assets);
+        return {
+          view,
+          frame() {
+            expect(view.presentation?.object('gate')?.root.parent).toBeTruthy();
+            draws.push('frame');
+          },
+          render(draw) {
+            draw();
+            draws.push('overlay');
+          },
+        };
+      },
+    }));
+    await display();
+    await answer(takeRequest('frame'), response(0, 0));
+    await display();
+    await display();
+    expect(draws).toEqual(['frame', 'cinematic', 'overlay', 'frame', 'cinematic', 'overlay']);
+    expect(debug().adapter.scene.getObjectByName('level')).toBeDefined();
+  });
+
+  it.each(['sync', 'render'] as const)(
+    'surfaces a broken first %s without reporting ready or retrying the network',
+    async (stage) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await launch(undefined, async () => ({
+          default: () => ({
+            view: { scene: new Scene(), camera: new PerspectiveCamera() },
+            [stage]() {
+              throw new Error('broken effect');
+            },
+          }),
+        }));
+        await display();
+        await answer(takeRequest('frame'), response(0, 0));
+        if (stage === 'render') await display();
+        await expect(debug().ready).rejects.toThrow(/AEG-RENDER-0009.*broken effect/);
+        expect(debug().presentation()).toMatchObject({
+          status: 'error',
+          error: expect.stringContaining(`graphics.${stage}`),
+        });
+        expect(animationFrames.size).toBe(0);
+        expect(requests).toHaveLength(0);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  it.each(['live', 'static'])(
+    'rejects %s startup and queued sync on a graphics import failure',
+    async (transport) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const loadGraphics = async (): Promise<never> => {
+          throw new Error('module unavailable');
+        };
+        const config = { gameId: 'demo', mode: 'platformer', loadGraphics } as const;
+        if (transport === 'live') boot({ ...config, title: 'Test', objective: '', api: './' });
+        else bootStatic({ ...config, scene: PLATFORMER_SCENE, plugin: platformerPlugin });
+        const { ready, sync } = debug();
+        await Promise.all([
+          expect(ready).rejects.toThrow(/AEG-RENDER-0009.*module unavailable/),
+          expect(sync()).rejects.toThrow(/AEG-RENDER-0009.*module unavailable/),
+        ]);
+        expect(animationFrames.size).toBe(0);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  it('only exposes mirror reads and never lets presentation edits change static gameplay or events', async () => {
+    let now = 0;
+    const events: EventLine[] = [];
+    const options = { scene: PLATFORMER_SCENE, plugin: platformerPlugin, tickRate: 32 };
+    const reference = createLiveSession(options);
+    const game = bootStatic({
+      ...options,
+      gameId: 'custom',
+      mode: 'platformer',
+      clock: () => now,
+      loadGraphics: async () => ({
+        default: () => ({
+          view: { scene: new Scene(), camera: new PerspectiveCamera() },
+          frame(frame) {
+            const { world } = frame;
+            expect(world).not.toHaveProperty('spawn');
+            expect(world).not.toHaveProperty('events');
+            events.push(...frame.events);
+            // Even an unsupported write to a borrowed value must stop at the mirror.
+            world
+              .query({ has: ['Player'] })
+              .one()
+              .get(Transform).position.y = -999;
+            world.getResource(PlatformerCollision)!.tileSize = 99;
+          },
+        }),
+      }),
+    });
+    await settle();
+    await display();
+    await game.ready;
+    for (let i = 0; i < 4; i++) {
+      reference.step();
+      now += reference.dt;
+      await display();
+      expect(game.snapshot()).toEqual(reference.snapshot());
+    }
+    expect(events).toEqual(
+      reference.world.events.history().map((event, sequence) => ({ ...event, sequence })),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'player.landed', data: expect.any(Object) }),
+    );
+  });
+});
 
 async function start(
   presentation = true,

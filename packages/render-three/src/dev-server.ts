@@ -107,7 +107,7 @@ interface GameRuntime {
   eventCursor: number;
   clients: FrameClients;
   generation: number;
-  presentation?: PreparedPresentation;
+  presented: boolean;
 }
 
 /** Normalize a deployment prefix without accepting URL escapes or filesystem traversal. */
@@ -199,7 +199,7 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
     if (existing !== undefined) return existing;
     const game = byId.get(gameId);
     if (game === undefined) return undefined;
-    const presentation = presentations.get(game.id);
+    const presented = presentations.has(game.id) || game.graphicsCode !== undefined;
     const created: GameRuntime = {
       game,
       session: createLiveSession({
@@ -211,11 +211,11 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
       }),
       // Asset loading may follow API inspection or scripted steps as well as opening HTML.
       // Only /frame starts a presentation clock; legacy API priming remains unchanged.
-      lastFrameAt: primeLegacyClock && presentation === undefined ? clock() : undefined,
+      lastFrameAt: primeLegacyClock && !presented ? clock() : undefined,
       eventCursor: 0,
       clients: new FrameClients(),
       generation: 0,
-      presentation,
+      presented,
     };
     runtimes.set(gameId, created);
     return created;
@@ -247,9 +247,7 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
     const reader = runtime.session.world.events;
     const cursor = options.client ?? runtime;
     const fromStart = options.drainEvents && cursor.eventCursor === 0;
-    const events = options.drainEvents
-      ? drainEventLines(reader, cursor, runtime.presentation !== undefined)
-      : [];
+    const events = options.drainEvents ? drainEventLines(reader, cursor, runtime.presented) : [];
     return {
       tick: runtime.session.tick,
       steps,
@@ -258,7 +256,7 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
       ...(options.withHash === true ? { hash: runtime.session.hash() } : {}),
       snapshot: runtime.session.snapshot(),
       events,
-      ...(runtime.presentation === undefined && options.client === undefined
+      ...(!runtime.presented && options.client === undefined
         ? {}
         : { generation: runtime.generation }),
       ...(options.withEventHistory === true
@@ -353,6 +351,20 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
       return;
     }
 
+    const graphics = /^\/play\/([A-Za-z0-9_-]+)\/graphics\.js$/.exec(path);
+    if (request.method === 'GET' && graphics !== null) {
+      const source = byId.get(graphics[1]!)?.graphicsCode;
+      if (source === undefined) sendJson(response, 404, { error: 'no graphics module' });
+      else {
+        response.writeHead(200, {
+          'content-type': MIME['.js'],
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        });
+        response.end(source);
+      }
+      return;
+    }
     const example = /^\/play\/([A-Za-z0-9_-]+)\/example\.input$/.exec(path);
     if (request.method === 'GET' && example !== null) {
       const script = byId.get(example[1]!)?.script;
@@ -462,11 +474,8 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
         // frame, so an observer that shared it would race the page and see an arbitrary suffix.
         const body: EventLog = {
           tick: runtime.session.tick,
-          events: toEventLines(
-            runtime.session.world.events.history(),
-            runtime.presentation !== undefined,
-          ),
-          ...(runtime.presentation === undefined ? {} : { generation: runtime.generation }),
+          events: toEventLines(runtime.session.world.events.history(), runtime.presented),
+          ...(runtime.presented ? { generation: runtime.generation } : {}),
         };
         sendJson(response, 200, body);
         return;
@@ -543,7 +552,7 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
           ...(client === undefined ? {} : { client }),
           ...(inputStatus === undefined ? {} : { inputStatus }),
           withEventHistory:
-            runtime.presentation !== undefined &&
+            runtime.presented &&
             body?.presentationGeneration !== undefined &&
             body.presentationGeneration !== runtime.generation,
         });
@@ -572,10 +581,9 @@ export function startDevServer(options: DevServerOptions): Promise<DevServer> {
           runtime.clients.reset();
           runtime.eventCursor = 0;
           runtime.generation++;
-          if (runtime.presentation !== undefined) runtime.lastFrameAt = undefined;
+          if (runtime.presented) runtime.lastFrameAt = undefined;
         }
-        if (runtime.lastFrameAt !== undefined || runtime.presentation === undefined)
-          runtime.lastFrameAt = clock();
+        if (runtime.lastFrameAt !== undefined || !runtime.presented) runtime.lastFrameAt = clock();
         sendJson(response, 200, frameBody(runtime, 0, { withHash: true }));
         return;
       }

@@ -45,7 +45,7 @@ import { initSync, parse as parseModule } from 'es-module-lexer';
 import type { Diagnostic, GameMode } from '@aegis/core';
 import { parseScene } from '@aegis/content';
 import type { ModeBindings } from './bindings.js';
-import { escapeHtml, presentationCover, scriptJson } from './pages.js';
+import { browserConfig, escapeHtml, presentationCover, scriptJson } from './pages.js';
 import { PAGE_STYLE, renderCatalogBody, renderGameChrome } from './page-chrome.js';
 import { preparePresentation, readPreparedPresentationFile } from './presentation/files.js';
 import type { PreparedPresentation, PreparedPresentationFile } from './presentation/files.js';
@@ -191,6 +191,12 @@ const ENGINE_MODULE_PATHS: readonly {
     name: '@aegis/render-three',
     root: 'packages/render-three',
     entry: 'packages/render-three/dist/client/static-boot.js',
+  },
+  {
+    specifier: '@aegis/render-three/graphics',
+    name: '@aegis/render-three',
+    root: 'packages/render-three',
+    entry: 'packages/render-three/dist/graphics.js',
   },
   {
     specifier: '@aegis/render-three/input',
@@ -471,6 +477,8 @@ export interface StaticGame {
   pluginExport: string;
   /** A standalone project's bundled browser ESM, served beside boot.js as "./game.js". */
   pluginCode?: string;
+  /** A default GraphicsFactory in a self-contained browser module, beside boot.js. */
+  graphicsCode?: string;
   /** Seed override; defaults to the scene's. */
   seed?: number | string;
   /** Fixed ticks per second. Defaults to `60`. */
@@ -670,7 +678,7 @@ if (!parsed.ok || parsed.value === undefined) {
   );
 }
 
-bootStatic({ ...${scriptJson(config)}, plugin: selectedPlugin, scene: parsed.value });
+bootStatic({ ...${browserConfig(config, game.graphicsCode)}, plugin: selectedPlugin, scene: parsed.value });
 `;
 }
 
@@ -952,6 +960,8 @@ export function exportStaticSite(options: ExportOptions): ExportResult {
     }
     if (game.pluginCode !== undefined)
       boots.set(join(outDir, 'play', game.id, 'game.js'), game.pluginCode);
+    if (game.graphicsCode !== undefined)
+      boots.set(join(outDir, 'play', game.id, 'graphics.js'), game.graphicsCode);
     boots.set(
       join(outDir, 'play', game.id, 'boot.js'),
       renderStaticBootModule(game, resolvedPresentation(game.id, presentation)),

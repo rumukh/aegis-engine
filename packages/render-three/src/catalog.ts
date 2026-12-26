@@ -70,6 +70,8 @@ export interface GameDefinition {
   objective: string;
   /** Optional render-only assets and authored presentation. Never enters the simulation. */
   presentation?: PresentationSource;
+  /** Bundled browser ESM with a default GraphicsFactory. Never evaluated on the server. */
+  graphicsCode?: string;
   /**
    * The game's own `.input` script (DSL text) — the same one its acceptance test runs. The
    * screenshot capture replays it through real browser events, so a capture can never drift from

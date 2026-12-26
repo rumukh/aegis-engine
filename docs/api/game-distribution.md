@@ -33,6 +33,7 @@ An installation of the built `@aegis/cli` and its runtime dependencies works wit
   "objective": "Cross the room.",
   "scene": "./levels/start.scene.json",
   "presentation": "./art/game.presentation.json",
+  "graphics": "./art/graphics.ts",
   "input": "./play/first-light.input",
   "plugin": "platformer",
   "tests": ["./first-light.gametest.mjs"],
@@ -41,12 +42,99 @@ An installation of the built `@aegis/cli` and its runtime dependencies works wit
 ```
 
 - Only `scene` is required by the new commands. `id` defaults to the game directory's name; supply a slug of letters, digits, `_` and `-` if that name isn't URL-safe. `title` defaults to the scene name; `blurb` and `objective` are optional display text.
-- `scene`, `input`, `presentation` and `rights` are local files **relative to `aegis.json`**, not the invoking shell. Use paths inside the game directory. Missing files, malformed declarations, invalid scenes, script statements and presentation bindings are errors, not reasons to try a different game. Omit optional fields instead of supplying `null` or empty paths.
+- `scene`, `input`, `presentation`, `graphics` and `rights` are local files **relative to `aegis.json`**, not the invoking shell. Use paths inside the game directory. Missing files, malformed declarations, invalid scenes, script statements and presentation bindings are errors, not reasons to try a different game. Omit optional fields instead of supplying `null` or empty paths.
 - `presentation` points to a `presentation/1` JSON document. Each runtime asset's `src` is relative to **that document's directory**; external glTF buffers and images resolve relative to their model. The same checked local closure is used on both hosts.
+- `graphics` points to an optional [game-owned Three.js module](#game-owned-threejs-graphics). It is trusted, browser-only code, **not** part of the plugin, scene or asset document.
 - `input` is an example DSL script, validated against the selected plugin's declared vocabulary when available. It is downloadable under **Controls** at `./example.input` on both hosts; it does not automatically take control from a player.
 - `plugin` keeps its existing meaning. Use a stock name (`platformer`, `iso`, `fps`), `./dist/game.js#gamePlugin` relative to the manifest, or an installed package and export. With no export suffix, a valid default export or a single unambiguous plugin is accepted. Game-local packages take precedence over the CLI installation. Omission requests the scene's stock mode and retains the usual unowned-marker check. Plugin code is trusted executable code, not data. Use built ESM suitable for a browser; a custom plugin and its ordinary JS dependencies are bundled, sharing the renderer's engine modules. Declare runtime media in the presentation, not through ad hoc `fetch` calls or a file loader.
 - Existing `plugin`/`tests`-only manifests keep working for existing commands. To use either new command with such a game, add an explicit `scene` instead of relying on a glob or some other game's catalogue.
 - `--out` is relative to the invoking shell; its default is `<game>/dist-site`. A successful export replaces that directory. The CLI refuses to replace the game, an arbitrary nonempty directory or its ancestors. `--json` includes the entry, output path and inventory.
+
+## Game-owned Three.js graphics
+
+```powershell
+aegis scaffold game eclipse --mode fps --graphics
+aegis play eclipse
+# After stopping play:
+aegis export eclipse
+```
+
+Edit `eclipse.graphics.ts`, not engine code. The [FPS starter](../../packages/cli/templates/fps.graphics.ts)
+creates its own scene, shader sky, reflective floor and postprocessing chain. Approach the ring:
+the eclipse lifts as a function of the player's position. This is a visual response, not a win
+condition. The [platformer and iso starter](../../packages/cli/templates/mode.graphics.ts)
+demonstrates the other option: `const view = useMode()` retains the mode level, bindings,
+camera and picking, and the game adds its own objects. Without `graphics` the mode draws normally.
+
+The module's **default export** is a factory. `defineGraphics` gives it contextual types; plain
+JavaScript functions work too. Here is a complete replacement for the FPS starter's graphics
+file that draws only a wireframe marker at the goal:
+
+```ts
+import { Transform } from '@aegis/core';
+import { defineGraphics, syncFpsCamera } from '@aegis/render-three/graphics';
+import { Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, TorusGeometry } from 'three';
+
+export default defineGraphics(() => {
+  const scene = new Scene();
+  const camera = new PerspectiveCamera();
+  const ring = new Mesh(new TorusGeometry(1, 0.1), new MeshBasicMaterial({ wireframe: true }));
+  scene.add(ring);
+  return {
+    view: { scene, camera },
+    sync(world) {
+      if (!syncFpsCamera(world, camera)) throw new Error('Missing FPS camera rig');
+      const goal = world
+        .query({ has: ['Goal', Transform] })
+        .one()
+        .get(Transform).position;
+      ring.position.set(goal.x, goal.y + 1, goal.z);
+    },
+    dispose() {
+      ring.geometry.dispose();
+      ring.material.dispose();
+    },
+  };
+});
+```
+
+**What the engine owns.** Both hosts supply the WebGL renderer, canvas, input, display loop,
+session and a detached world mirror. No `presentation` file is required. If supplied, it can
+provide checked `assets` and `materials`, HUD, audio, quality, endings and the optional cinematic
+pipeline. For authored `entities`, `objects`, `effects`, `environment`, `surfaces`, `legacy`,
+`camera` or `ui.displays`, call `useMode()` during setup. A custom scene does not silently
+create mode geometry or consume those bindings. Its own lights, shaders, cameras and render
+targets are game code, not entries in the manifest's effect or light budgets.
+
+**What the game owns.** The [graphics contract](../../packages/render-three/src/graphics.ts)
+exposes `renderer`, `mode`, preloaded `assets`, an abort `signal` and initial `quality` and
+`reducedMotion`. Setup may be async. The returned `view` is required; hooks are optional and
+synchronous. Don't start a second frame loop.
+
+| Hook                    | Contract                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mount(world)`          | Initialize from the first mirror. Treat queried components and resources as borrowed reads. No session, RNG, event writer or simulation clock is provided.                                                                                                                                           |
+| `sync(world)`           | Place objects and cameras after mode sync. Also called for picking and projection, possibly multiple times at one tick.                                                                                                                                                                              |
+| `frame(frame)`          | Once per display after mode animation. Read `world`, `tick`, `tickRate`, `paused`, `generation`, `quality`, `reducedMotion` and new `events` with payloads. On live hydration the first frame also receives `history` separately: restore persistent effects without replaying old bursts or sounds. |
+| `render(drawDefault)`   | Take over drawing the world. Call `drawDefault()` to include the normal world/foreground or cinematic passes; omit it for your own composer. Without this hook the engine draws. A configured win cutscene owns its own draw.                                                                        |
+| `resize(width, height)` | CSS pixels after renderer sizing. Custom perspective cameras get an aspect update. Size your targets from the renderer's actual drawing buffer.                                                                                                                                                      |
+| `pick(x, y)`            | Map normalized device coordinates to a logical point or `null`. Provide this for custom iso cameras. `audioOccluded(source)` can similarly supply a custom obstruction test.                                                                                                                         |
+| `reset()` / `dispose()` | Clear run-local state on restart without reloading assets. On teardown release game-owned targets, listeners, model instances and GPU objects, not the shared library or renderer.                                                                                                                   |
+
+Use `tick / tickRate` for replayable poses and paused single steps. `deltaSeconds` is **display**
+time, capped at 0.25 s and zero on pause, first frame, resume and reset. Changing the visual camera
+does not change FPS aim, collision or `inspect --view shot`. `aegis.project()` uses the active
+browser camera. `aegis.presentation().graphics` identifies the active base, scene, camera and draw
+owner. `aegis.ready` waits for the first successful game draw; setup, hook and shader errors are
+reported as `AEG-RENDER-0009`, not replaced by a stock scene.
+
+`play` and `export` bundle the same local JS/TS entry and dependencies into `./graphics.js`.
+Use the bare `three` and `@aegis/render-three/graphics` imports so objects share engine identity.
+`three/addons/...` resolves from the renderer installation; `.glsl`, `.vert` and `.frag` imports
+are shader strings. Restart `play` after edits. Bundling transpiles TypeScript, not type-checks it.
+Keep runtime media in the asset inventory. Neither the CLI nor headless simulation evaluates this
+module. For a programmatic host, supply `loadGraphics: () => import('./graphics.js')` to `boot`
+or `bootStatic`, or a bundled ESM string as `graphicsCode` in `GameDefinition` / `StaticGame`.
 
 ## Release preflight: media, not legal clearance
 

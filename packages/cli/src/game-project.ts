@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseScene } from '@aegis/content';
 import { DiagnosticError } from '@aegis/core';
@@ -111,6 +112,8 @@ export async function loadGameProject(ctx: CommandContext): Promise<GameProject>
     if (!result.ok || !result.value) throw new DiagnosticError(result.diagnostics);
     game.presentation = { manifest: result.value, assetRoot: dirname(path) };
   }
+  if (fields.graphics !== undefined)
+    game.graphicsCode = await bundleBrowserModule(root, reference('graphics'), 'graphics');
   const project: GameProject = {
     root,
     game,
@@ -125,31 +128,64 @@ export async function loadGameProject(ctx: CommandContext): Promise<GameProject>
   return project;
 }
 
-/** Bundle project code only; browser and game must share the same engine modules (registry identity). */
+/** Bundle game code, not a second copy of Three or the engine's component registries. */
+async function bundleBrowserModule(
+  root: string,
+  entry: string,
+  field: 'plugin' | 'graphics',
+): Promise<string> {
+  const { build } = await import('esbuild');
+  const modules = engineModules();
+  const shared = new Set(modules.map((module) => module.specifier));
+  const three = createRequire(modules.find((module) => module.specifier === 'three')!.entry);
+  const result = await build({
+    absWorkingDir: root,
+    entryPoints: [entry],
+    platform: 'browser',
+    format: 'esm',
+    target: 'es2022',
+    bundle: true,
+    write: false,
+    logLevel: 'silent',
+    // Esbuild's file banners can otherwise include paths to the author's installation.
+    minifyWhitespace: field === 'graphics',
+    metafile: true,
+    loader: { '.glsl': 'text', '.vert': 'text', '.frag': 'text' },
+    plugins: [
+      {
+        name: 'aegis-browser-imports',
+        setup(builder) {
+          builder.onResolve({ filter: /^(three($|\/)|@aegis\/)/ }, ({ path }) => {
+            if (shared.has(path)) return { path, external: true };
+            // "external: ['three']" also externalizes arbitrary addons not in the import map.
+            if (path.startsWith('three/addons/')) return { path: three.resolve(path) };
+            return undefined;
+          });
+        },
+      },
+    ],
+  }).catch((error: unknown) => invalid(entry, field, messageOf(error)));
+  if (result.outputFiles.length !== 1)
+    return invalid(
+      entry,
+      field,
+      `The ${field} must bundle as a single browser ESM module. Declare media in presentation/1.`,
+    );
+  const output = Object.values(result.metafile.outputs)[0]!;
+  if (field === 'graphics' && !output.exports.includes('default'))
+    return invalid(entry, field, 'Export a default graphics factory returning a Three.js view.');
+  for (const { path } of output.imports)
+    if (!shared.has(path))
+      return invalid(entry, field, `Cannot serve external import "${path}". Bundle it locally.`);
+  return result.outputFiles[0]!.text;
+}
+
 export async function staticGame(project: GameProject): Promise<StaticGame> {
   const { game, sceneText, pluginExport, pluginEntry, rights } = project;
-  let pluginCode: string | undefined;
-  if (pluginEntry !== undefined) {
-    const { build } = await import('esbuild');
-    const result = await build({
-      absWorkingDir: project.root,
-      entryPoints: [pluginEntry],
-      platform: 'browser',
-      format: 'esm',
-      target: 'es2022',
-      bundle: true,
-      write: false,
-      logLevel: 'silent',
-      external: engineModules().map((m) => m.specifier),
-    });
-    if (result.outputFiles.length !== 1)
-      return invalid(
-        pluginEntry,
-        'plugin',
-        'The plugin must bundle as a single browser ESM module. Declare media in presentation/1.',
-      );
-    pluginCode = result.outputFiles[0]!.text;
-  }
+  const pluginCode =
+    pluginEntry === undefined
+      ? undefined
+      : await bundleBrowserModule(project.root, pluginEntry, 'plugin');
   return {
     ...game,
     sceneText,

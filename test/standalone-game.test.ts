@@ -124,6 +124,89 @@ describe('installed CLI, fresh game, real export', () => {
     expect(result.events.count('project.bundle.ready')).toBe(1);
   });
 
+  it('shares the exact game graphics bundle between live and relocated static play without evaluating it in Node', async () => {
+    const manifest = join(f.game, 'aegis.json');
+    const config = JSON.parse(readFileSync(manifest, 'utf8'));
+    delete config.presentation;
+    put(manifest, JSON.stringify({ ...config, graphics: './art/view.ts' }));
+    put(join(f.game, 'art', 'sky.frag'), 'void main() { gl_FragColor = vec4(0.8); }');
+    put(
+      join(f.game, 'art', 'view.ts'),
+      `
+      import { defineGraphics } from '@aegis/render-three/graphics';
+      import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+      import { Mesh, ShaderMaterial } from 'three';
+      import fragmentShader from './sky.frag';
+      if (typeof document === 'undefined') throw new Error('Browser-only graphics!');
+      const name: string = '</script>sky';
+      export default defineGraphics(({ useMode }) => {
+        const view = useMode();
+        const mesh = new Mesh(new RoundedBoxGeometry(), new ShaderMaterial({ fragmentShader }));
+        mesh.name = name;
+        view.scene.add(mesh);
+        return { view };
+      });
+    `,
+    );
+    const live = await f.startLive(true);
+    let source: string;
+    try {
+      const html = await (await fetch(live.url)).text();
+      expect(html).toContain("import('./graphics.js')");
+      expect(html).not.toContain('</script>sky');
+      const module = await fetch(new URL('graphics.js', live.url));
+      expect(module.headers.get('content-type')).toContain('text/javascript');
+      source = await module.text();
+      expect(source).toContain('gl_FragColor = vec4(0.8)');
+      expect(source).not.toContain(f.root);
+      expect((await fetch(new URL('art/view.ts', live.url))).status).toBe(404);
+      const endpoint = new URL('api/first-light/', live.rootUrl);
+      await fetch(new URL('control', endpoint), {
+        method: 'POST',
+        body: JSON.stringify({ command: 'step', ticks: 60 }),
+      });
+      const response = await fetch(new URL('frame', endpoint), {
+        method: 'POST',
+        body: JSON.stringify({ presentationGeneration: null }),
+      });
+      expect(await response.json()).toMatchObject({
+        generation: 0,
+        eventHistory: expect.arrayContaining([
+          expect.objectContaining({
+            type: 'player.landed',
+            sequence: 0,
+            data: expect.any(Object),
+          }),
+        ]),
+      });
+    } finally {
+      await live.close();
+    }
+    await f.cli(['export', manifest], f.root, true);
+    const site = join(f.root, 'relocated-graphics');
+    renameSync(join(f.game, 'dist-site'), site);
+    const entry = await linkExport(site);
+    expect(readFileSync(join(dirname(entry), 'graphics.js'), 'utf8')).toBe(source);
+  });
+
+  it('rejects malformed graphics before replacing an export but never loads them for gameplay tests', async () => {
+    await f.cli(['scaffold', 'game', 'first-light', '--graphics', '--force']);
+    await f.cli(['export', '.'], f.game, true);
+    const bundle = join(f.game, 'dist-site', 'play', 'first-light', 'graphics.js');
+    const working = readFileSync(bundle, 'utf8');
+    const entry = join(f.game, 'first-light.graphics.ts');
+    put(entry, 'export const accidentalNamedExport = () => {};');
+    await expect(f.cli(['export', '.'], f.game, true)).rejects.toMatchObject({
+      stderr: expect.stringMatching(/AEG-CLI-0021.*graphics.*default/),
+    });
+    put(entry, "import 'node:fs'; export default () => ({});");
+    await expect(f.cli(['export', '.'], f.game, true)).rejects.toMatchObject({
+      stderr: expect.stringMatching(/AEG-CLI-0021.*graphics/),
+    });
+    expect((await f.cli(['test'], f.game)).stdout).toContain('1 passed, 0 failed');
+    expect(readFileSync(bundle, 'utf8')).toBe(working);
+  });
+
   it('fails closed on unreviewed media, then exports the exact deliberately cleared fixture', async () => {
     const path = join(f.game, 'aegis.json');
     const config = {
@@ -193,7 +276,7 @@ describe('installed CLI, fresh game, real export', () => {
   it('names bad manifest references and refuses to erase authored directories', async () => {
     const manifest = join(f.game, 'aegis.json');
     const orig = JSON.parse(readFileSync(manifest, 'utf8'));
-    for (const field of ['scene', 'input', 'presentation', 'rights']) {
+    for (const field of ['scene', 'input', 'presentation', 'graphics', 'rights']) {
       put(manifest, JSON.stringify({ ...orig, [field]: './missing-file' }));
       await expect(f.cli(['export', manifest])).rejects.toMatchObject({
         stderr: expect.stringContaining(`(${field}): "./missing-file"`),

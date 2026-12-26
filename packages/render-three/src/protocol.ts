@@ -10,6 +10,7 @@
 import type { StateHash, WorldSnapshot } from '@aegis/core';
 import type { InputPacket } from './live-input.js';
 import type { ModeBindings } from './bindings.js';
+import type { GraphicsLoader } from './graphics.js';
 import type { ResolvedPresentation } from './presentation/schema.js';
 import type { FrameClient, FrameInputStatus } from './frame-clients.js';
 
@@ -154,4 +155,6 @@ export interface BootConfig {
   tickRate?: number;
   /** Local asset URLs and manifest only; never the host's filesystem directory. */
   presentation?: ResolvedPresentation;
+  /** Supplied by the page entry, never serialized in a frame. */
+  loadGraphics?: GraphicsLoader;
 }

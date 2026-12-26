@@ -199,12 +199,14 @@ export function boot(config: BootConfig): void {
   if (canvas === null) throw new Error('[aegis:render-three] missing <canvas id="stage">');
 
   const mode = config.mode as GameMode;
+  const withHistory = config.presentation !== undefined || config.loadGraphics !== undefined;
   let presentationInputReset = false;
   const host = new PresentationHost({
     canvas,
     mode,
     objective: config.objective,
     ...(config.presentation === undefined ? {} : { presentation: config.presentation }),
+    ...(config.loadGraphics === undefined ? {} : { loadGraphics: config.loadGraphics }),
     ...(config.tickRate === undefined ? {} : { tickRate: config.tickRate }),
     onCommand: sendCommand,
     onGameplayBlocked: (blocked) => {
@@ -279,6 +281,19 @@ export function boot(config: BootConfig): void {
     presentationWaiters = [];
     for (const { waiter } of presented) waiter.reject(error);
   };
+  const stop = (error: unknown): void => {
+    stopped = true;
+    globalThis.cancelAnimationFrame(animationFrame);
+    rejectSync(error);
+  };
+  const stopPresentation = (error: unknown): void => {
+    stop(error);
+    host.fail(error);
+  };
+  // A failed async factory never starts the frame loop that would settle debug.sync().
+  void host.ready.catch((error: unknown) => {
+    if (!stopped) stop(error);
+  });
 
   /** Mutable accumulator behind {@link AegisDebugHandle.timings}. */
   const timings: FrameTimings = {
@@ -435,9 +450,7 @@ export function boot(config: BootConfig): void {
     } catch (error) {
       // Restore is atomic. A broken delta can recover on a keyframe without remounting.
       if (incremental && mounted) throw error;
-      stopped = true;
-      globalThis.cancelAnimationFrame(animationFrame);
-      host.fail(error);
+      stopPresentation(error);
       throw error;
     }
   };
@@ -451,8 +464,7 @@ export function boot(config: BootConfig): void {
     const incomingGeneration = response.generation ?? fallbackGeneration;
     if (stopped || incomingGeneration < generation) return false;
     const snapshot = frameSnapshot(response, resourceBase, requestSequence);
-    const needsHistory =
-      config.presentation !== undefined && hydratedGeneration !== incomingGeneration;
+    const needsHistory = withHistory && hydratedGeneration !== incomingGeneration;
     let history: FrameResponse['eventHistory'];
     let events = response.events;
     if (source === 'frame' && (needsHistory || recoverEvents)) {
@@ -497,7 +509,12 @@ export function boot(config: BootConfig): void {
       nextEventSequence = 0;
       recoverEvents = false;
       collector.clear();
-      host.reset(generation);
+      try {
+        host.reset(generation);
+      } catch (error) {
+        stopPresentation(error);
+        throw error;
+      }
       claimInput = false;
       lastTick = -1;
     }
@@ -516,8 +533,13 @@ export function boot(config: BootConfig): void {
     inputGeneration = generation;
     if (response.inputStatus !== undefined) host.inputStatus(response.inputStatus);
     if (history !== undefined) {
-      adapter.sync(mirror);
-      host.hydrate(history, generation, lastTick);
+      try {
+        adapter.sync(mirror);
+        host.hydrate(history, generation, lastTick);
+      } catch (error) {
+        stopPresentation(error);
+        throw error;
+      }
       hydratedGeneration = generation;
     }
     // An older frame can still carry events that a newer non-draining control reply omitted.
@@ -530,7 +552,7 @@ export function boot(config: BootConfig): void {
       );
       recoverEvents = false;
     }
-    if (config.presentation === undefined || hydratedGeneration === generation) {
+    if (!withHistory || hydratedGeneration === generation) {
       host.mounted();
       host.connection();
     }
@@ -582,9 +604,9 @@ export function boot(config: BootConfig): void {
             generation: inputGeneration,
             resourceBase: resourceBase?.version ?? null,
           },
-          ...(config.presentation === undefined
-            ? {}
-            : { presentationGeneration: recoverEvents ? null : hydratedGeneration }),
+          ...(withHistory
+            ? { presentationGeneration: recoverEvents ? null : hydratedGeneration }
+            : {}),
         },
         (nextStage, status) => {
           stage = nextStage;
@@ -632,7 +654,7 @@ export function boot(config: BootConfig): void {
       }
     } catch (error) {
       if (!received) {
-        if (resourceBase !== undefined && config.presentation !== undefined) recoverEvents = true;
+        if (resourceBase !== undefined && withHistory) recoverEvents = true;
         resourceBase = undefined;
       }
       timings.exchange = performance.now() - started;
@@ -714,7 +736,7 @@ export function boot(config: BootConfig): void {
     windowFrames++;
     timings.meanGap = windowFrames > 1 ? (frameStart - windowStart) / (windowFrames - 1) : 0;
 
-    if (!mounted || (config.presentation !== undefined && hydratedGeneration !== generation)) {
+    if (!mounted || (withHistory && hydratedGeneration !== generation)) {
       startExchange();
       return;
     }
@@ -730,10 +752,7 @@ export function boot(config: BootConfig): void {
       adapter.sync(mirror);
       host.present(lastTick, paused);
     } catch (error) {
-      stopped = true;
-      globalThis.cancelAnimationFrame(animationFrame);
-      host.fail(error);
-      rejectSync(error);
+      stopPresentation(error);
       return;
     }
     const t2 = performance.now();
@@ -742,10 +761,7 @@ export function boot(config: BootConfig): void {
       renderedGeneration = generation;
       renderedSnapshot = timings.snapshots;
     } catch (error) {
-      stopped = true;
-      globalThis.cancelAnimationFrame(animationFrame);
-      host.fail(error);
-      rejectSync(error);
+      stopPresentation(error);
       return;
     }
     const t3 = performance.now();
@@ -796,12 +812,10 @@ export function boot(config: BootConfig): void {
 
   globalThis.addEventListener('resize', resize);
   globalThis.addEventListener('beforeunload', () => {
-    stopped = true;
-    globalThis.cancelAnimationFrame(animationFrame);
+    stop(new Error('[aegis] Input synchronization cancelled by page disposal.'));
     globalThis.removeEventListener('resize', resize);
     collector.dispose();
     host.dispose();
-    rejectSync(new Error('[aegis] Input synchronization cancelled by page disposal.'));
   });
 
   const debug: AegisDebugHandle = {

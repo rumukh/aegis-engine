@@ -172,6 +172,12 @@ opposite of the render camera's right. [Shot inspection](api/agent-workbench.md#
 reports both projections for FPS. A focus point or visibility estimate never replaces an
 entity's root transform, and neither projection proves actual pixel coverage.
 
+A game's [graphics module](api/game-distribution.md#game-owned-threejs-graphics) can
+replace the Three.js scene, camera and draw passes or extend the mode adapter. Its browser
+factory receives the renderer and assets, not the game plugin. Both clients expose the same
+read facade over the detached mirror, with event delivery separate from repeatable camera sync.
+The authoritative simulation and semantic camera never import the module.
+
 The [live protocol](api/live-input-clients.md#incremental-live-snapshots) can reuse a private
 resource baseline or patch whole array entries. It still restores a complete detached world.
 The static host shares no transport or resource baseline with the dev page.

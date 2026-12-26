@@ -48,6 +48,15 @@ Then open <http://127.0.0.1:5173> and pick a game. Flags: `--port <n>`, `--host 
 Every game also takes `P` (pause/resume), `.` (single-step one tick while paused) and `R`
 (restart at tick 0).
 
+## Own the scene in code
+
+`aegis scaffold game eclipse --mode fps --graphics` creates a working Three.js module.
+The `graphics` entry in `aegis.json` can replace the entire world draw or layer game-specific
+effects over `useMode()`. Both clients share the same renderer, lifecycle, checked asset
+library and detached mirror, without introducing a graphics dependency into the game plugin.
+See the [graphics guide](../../docs/api/game-distribution.md#game-owned-threejs-graphics)
+and [public browser API](src/graphics.ts).
+
 ## Presentation is a separate document
 
 `GameDefinition.presentation` and `StaticGame.presentation` accept
@@ -102,7 +111,7 @@ presentation: {
 }
 ```
 
-Absent presentation data retains the primitive mode. With a manifest, selected asset IDs must
+Without a graphics module or presentation data the primitive mode draws. With a manifest, selected asset IDs must
 resolve: a missing texture, model, frame or clip is an actionable `AEG-RENDER-*` diagnostic, not
 a colored-box substitute. Explicit entity bindings override authored Sprite/Model fields, then
 role bindings and the primitive palette provide defaults. Empty legacy appearance IDs remain legal.

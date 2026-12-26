@@ -8,6 +8,15 @@
  * @packageDocumentation
  */
 export * from './adapter.js';
+export type {
+  GameGraphics,
+  GraphicsContext,
+  GraphicsFactory,
+  GraphicsFrame,
+  GraphicsLoader,
+  GraphicsView,
+  GraphicsWorld,
+} from './graphics.js';
 export * from './render.js';
 export * from './adapters/index.js';
 export * from './adapters/platformer.js';

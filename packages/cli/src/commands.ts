@@ -86,6 +86,7 @@ export const COMMANDS: readonly Command[] = [
         'prefab/1',
         'tilemap/1',
         'presentation/1',
+        'graphics-module',
         'input-script',
         'game-test-module',
         'aegis.json',

@@ -49,6 +49,7 @@
     "packages/*/src/**/*.test.ts",
     "packages/*/src/**/*.spec.ts",
     "packages/*/test/**/*.ts",
+    "packages/cli/templates/*.ts",
     "games/*/src/**/*.test.ts",
     "games/*/src/**/*.spec.ts",
     "games/*/test/**/*.ts",

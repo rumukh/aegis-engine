@@ -16,6 +16,10 @@
       "types": "./dist/render.d.ts",
       "import": "./dist/render.js"
     },
+    "./graphics": {
+      "types": "./dist/graphics.d.ts",
+      "import": "./dist/graphics.js"
+    },
     "./input": {
       "types": "./dist/input.d.ts",
       "import": "./dist/input.js"

@@ -365,7 +365,7 @@ export class FpsAdapter extends BaseAdapter {
 }
 
 /** Aim both the live and headless render cameras from the same rig. */
-function syncFpsCamera(world: World, camera: PerspectiveCamera): boolean {
+export function syncFpsCamera(world: Pick<World, 'query'>, camera: PerspectiveCamera): boolean {
   const rig = world.query({ has: [FpsCamera, Transform, LookState] }).first();
   if (rig === undefined) return false;
   const config = rig.get(FpsCamera);

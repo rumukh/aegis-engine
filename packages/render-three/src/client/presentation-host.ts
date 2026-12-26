@@ -3,6 +3,7 @@ import { DiagnosticError } from '@aegis/core';
 import type { GameMode, World } from '@aegis/core';
 import { createRenderAdapter } from '../adapters/index.js';
 import type { RenderAdapter } from '../adapter.js';
+import type { GraphicsLoader } from '../graphics.js';
 import type { EventLine } from '../protocol.js';
 import { loadPresentationAssets } from '../presentation/assets.js';
 import type { PresentationAssets } from '../presentation/assets.js';
@@ -26,11 +27,13 @@ import { EndingScene } from '../presentation/ending-scene.js';
 import { createWinEnding } from './win-ending.js';
 import type { WinEnding } from './win-ending.js';
 import { WorldDisplay } from './world-display.js';
+import { GraphicsAdapter } from './graphics-adapter.js';
 
 export interface PresentationHostOptions {
   canvas: HTMLCanvasElement;
   mode: GameMode;
   presentation?: ResolvedPresentation;
+  loadGraphics?: GraphicsLoader;
   objective?: string;
   tickRate?: number;
   onCommand(command: SessionCommand): void;
@@ -48,6 +51,7 @@ export class PresentationHost {
   readonly #abort = new AbortController();
   readonly #listeners: (() => void)[] = [];
   #adapter: RenderAdapter | undefined;
+  #graphics: GraphicsAdapter | undefined;
   #assets: PresentationAssets | undefined;
   #audio: AudioController | undefined;
   #pipeline: CinematicPipeline | undefined;
@@ -137,14 +141,18 @@ export class PresentationHost {
       throw new Error(
         '[aegis:ending] Win presentation requires a gameplay input blocking callback.',
       );
-    if (options.presentation === undefined) {
+    if (options.presentation === undefined && options.loadGraphics === undefined) {
       this.#adapter = createRenderAdapter(options.mode);
       this.#applyMotionPreference();
       this.#ready = true;
       this.#preload = Promise.resolve();
     } else {
-      this.#preload = this.#load(options.presentation);
-      void this.#preload.catch((error: unknown) => this.fail(error));
+      this.#preload = this.#load(
+        options.presentation ?? { manifest: { aegis: 'presentation/1' }, baseUrl: './' },
+      );
+      void this.#preload.catch((error: unknown) => {
+        if (!this.#disposed) this.fail(error);
+      });
     }
   }
 
@@ -182,10 +190,32 @@ export class PresentationHost {
       this.#assets.dispose();
       return;
     }
-    this.#adapter = createRenderAdapter(this.#options.mode, {
-      deferHiddenLevel: true,
-      presentation: { manifest: config.manifest, assets: this.#assets, quality: this.#quality },
-    });
+    if (this.#options.loadGraphics !== undefined) {
+      const graphics = await GraphicsAdapter.load(
+        this.#options.loadGraphics,
+        {
+          mode: this.#options.mode,
+          renderer: this.renderer,
+          assets: this.#assets,
+          signal: this.#abort.signal,
+          quality: this.#quality,
+          reducedMotion: this.#motionPreference?.matches ?? false,
+        },
+        config.manifest,
+      );
+      if (this.#disposed) {
+        graphics.dispose();
+        return;
+      }
+      this.#graphics = graphics;
+      this.#adapter = graphics;
+      graphics.presentation?.setQuality(this.#quality);
+    } else {
+      this.#adapter = createRenderAdapter(this.#options.mode, {
+        deferHiddenLevel: true,
+        presentation: { manifest: config.manifest, assets: this.#assets, quality: this.#quality },
+      });
+    }
     for (const spec of config.manifest.ui?.displays ?? [])
       this.#displays.push(new WorldDisplay(spec));
     const win = config.manifest.ui?.winEnding;
@@ -222,7 +252,7 @@ export class PresentationHost {
     const direction = new Vector3();
     const position = new Vector3();
     const up = new Vector3();
-    const runtime = adapter.presentation;
+    const state = adapter.presentation?.state ?? this.#graphics?.audioState;
     this.#audio = createAudio({
       ...(config.manifest.audio === undefined ? {} : { spec: config.manifest.audio }),
       readBuffer: (id) => assets.audio(id),
@@ -233,7 +263,7 @@ export class PresentationHost {
         if (state.error !== undefined) this.#ending?.reportError(`Audio: ${state.error}`);
       },
       onCaption: (caption, tick) => this.hud.setCaption(caption, tick),
-      ...(runtime === undefined
+      ...(state === undefined
         ? {}
         : {
             spatial: {
@@ -247,12 +277,12 @@ export class PresentationHost {
                   up: up.toArray(),
                 };
               },
-              position: (entity: string) => runtime.state.position(entity),
+              position: (entity: string) => state.position(entity),
               ...(adapter.audioOccluded === undefined
                 ? {}
                 : { occluded: adapter.audioOccluded.bind(adapter) }),
               matches: (condition: import('../presentation/schema.js').StateCondition) =>
-                runtime.state.matches(condition),
+                state.matches(condition),
             },
           }),
     });
@@ -361,6 +391,7 @@ export class PresentationHost {
   /** A submitted cinematic world is tick-sampled; the separate ending has a wall clock. */
   get canReuseWorldFrame(): boolean {
     return (
+      this.#graphics === undefined &&
       this.#pipeline !== undefined &&
       !this.#needsDraw &&
       !this.#winEnding?.state().active &&
@@ -379,9 +410,14 @@ export class PresentationHost {
       view.scene.environment = this.adapter.scene.environment;
       view.scene.environmentIntensity = this.adapter.scene.environmentIntensity;
     }
-    if (this.#pipeline === undefined) renderAdapter(this.renderer, view);
-    else this.#pipeline.render(view);
+    const draw = (): void => {
+      if (this.#pipeline === undefined) renderAdapter(this.renderer, view);
+      else this.#pipeline.render(view);
+    };
+    if (this.#graphics !== undefined && view === this.adapter) this.#graphics.render(draw);
+    else draw();
     this.#needsDraw = false;
+    if (this.#graphics !== undefined) this.mounted();
   }
 
   captureInput(state: InputCaptureState): void {
@@ -413,15 +449,16 @@ export class PresentationHost {
     if (generation !== this.#generation) this.reset(generation);
     if (this.#hydrated) return;
     const runtime = this.adapter.presentation;
-    if (runtime === undefined)
+    if (runtime === undefined && this.#graphics === undefined)
       throw new Error('[aegis] Cannot hydrate event history without a presentation runtime.');
-    runtime.hydrate({
+    runtime?.hydrate({
       tick,
       generation,
       events,
       paused: false,
       tickRate: this.#options.tickRate ?? 60,
     });
+    this.#graphics?.hydrate(events);
     this.#historyThrough = events.length - 1;
     this.#events = this.#events.filter(
       (event) => event.sequence === undefined || event.sequence > this.#historyThrough,
@@ -464,22 +501,25 @@ export class PresentationHost {
     }
     const events = this.#events;
     this.#events = [];
-    this.#adapter?.present?.({
+    const frame = {
       tick,
       paused,
       generation: this.#generation,
       tickRate: this.#options.tickRate ?? 60,
       events,
-    });
+    };
+    this.#adapter?.present?.(frame);
     const runtime = this.#adapter?.presentation;
     if (runtime !== undefined) for (const display of this.#displays) display.sync(runtime);
+    this.#graphics?.frame(frame, this.#quality, this.#motionPreference?.matches ?? false);
     this.#audio?.setPaused(this.#audioPaused());
     this.#audio?.sync();
     this.#audio?.consume(events, this.#generation, tick);
   }
 
   mounted(): void {
-    if (this.#mounted) return;
+    // A game program can fail on its first frame even after the mirror mounted.
+    if (this.#mounted || (this.#graphics !== undefined && this.#needsDraw)) return;
     this.#mounted = true;
     this.hud.setLoading('ready', '');
     this.#resolveReady();
@@ -493,6 +533,7 @@ export class PresentationHost {
 
   connection(error?: unknown): void {
     if (this.#error !== undefined) return;
+    if (error === undefined && !this.#mounted) return;
     if (error !== undefined) {
       this.#ending?.reportError(
         `Connection interrupted: ${error instanceof Error ? error.message : String(error)}. Retrying.`,
@@ -554,6 +595,7 @@ export class PresentationHost {
       quality: this.#quality,
       generation: this.#generation,
       assets: this.#assets?.stats(),
+      ...(this.#graphics === undefined ? {} : { graphics: this.#graphics.stats() }),
       render: this.#adapter?.presentation?.stats(),
       audio: this.#audio?.state(),
       input: this.#inputFeedback.state(),

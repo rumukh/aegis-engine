@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PerspectiveCamera, Scene } from 'three';
 import type { PresentationAssets } from '../presentation/assets.js';
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ vi.mock('./hud.js', () => ({
 vi.mock('three', async (importOriginal) => ({
   ...(await importOriginal<typeof import('three')>()),
   WebGLRenderer: class {
+    debug = {};
     setPixelRatio(): void {}
     dispose = mocks.rendererDispose;
     forceContextLoss = mocks.contextLoss;
@@ -165,6 +167,67 @@ describe('shared browser presentation lifecycle', () => {
       'error',
       'AEG-RENDER-0004 missing required texture',
     );
+  });
+
+  it('aborts setup and releases a late graphics result without mounting it', async () => {
+    const assets = library();
+    mocks.load.mockResolvedValue(assets);
+    let complete!: () => void;
+    let entered!: (signal: AbortSignal) => void;
+    const starting = new Promise<AbortSignal>((resolve) => {
+      entered = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+    const dispose = vi.fn();
+    const start = vi.fn();
+    host = new PresentationHost({
+      canvas: canvas(),
+      mode: 'fps',
+      onCommand: vi.fn(),
+      loadGraphics: async () => ({
+        default: async ({ signal }) => {
+          entered(signal);
+          await pending;
+          return { view: { scene: new Scene(), camera: new PerspectiveCamera() }, dispose };
+        },
+      }),
+    });
+    host.start(start);
+    const signal = await starting;
+    host.dispose();
+    expect(signal.aborted).toBe(true);
+    complete();
+    await expect(host.ready).rejects.toThrow(/disposed/);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(assets.dispose).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+    expect(mocks.createAdapter).not.toHaveBeenCalled();
+  });
+
+  it('rejects unconsumed scene bindings instead of silently discarding them in custom graphics', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.load.mockResolvedValue(library());
+    const dispose = vi.fn();
+    host = new PresentationHost({
+      canvas: canvas(),
+      mode: 'fps',
+      onCommand: vi.fn(),
+      presentation: {
+        manifest: { aegis: 'presentation/1', environment: { background: '#001122' } },
+        baseUrl: './',
+      },
+      loadGraphics: async () => ({
+        default: () => ({
+          view: { scene: new Scene(), camera: new PerspectiveCamera() },
+          dispose,
+        }),
+      }),
+    });
+    await expect(host.ready).rejects.toThrow(/AEG-RENDER-0009.*environment.*useMode/);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(mocks.createAdapter).not.toHaveBeenCalled();
   });
 
   it('hydrates once per generation, retaining buffered live events but not sending historical cues to audio', async () => {

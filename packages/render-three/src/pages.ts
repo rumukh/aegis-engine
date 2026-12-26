@@ -26,6 +26,14 @@ export function scriptJson(value: unknown): string {
   });
 }
 
+/** Resolve from the per-game page or boot.js, not from the vendored engine's location. */
+export function browserConfig(config: object, graphicsCode?: string): string {
+  const json = scriptJson(config);
+  return graphicsCode === undefined
+    ? json
+    : `{ ...${json}, loadGraphics: () => import('./graphics.js') }`;
+}
+
 /** A cover is an asset id, never an arbitrary URL or a host path. */
 export function presentationCover(
   manifest: PresentationManifest | undefined,
@@ -54,6 +62,9 @@ export function importMap(base = '../../'): string {
       '@aegis/mode-iso': `${base}vendor/@aegis/mode-iso/dist/index.js`,
       '@aegis/mode-fps': `${base}vendor/@aegis/mode-fps/dist/index.js`,
       '@aegis/render-three/client/boot': `${base}vendor/@aegis/render-three/dist/client/boot.js`,
+      '@aegis/render-three/client/static-boot': `${base}vendor/@aegis/render-three/dist/client/static-boot.js`,
+      '@aegis/render-three/graphics': `${base}vendor/@aegis/render-three/dist/graphics.js`,
+      '@aegis/render-three/input': `${base}vendor/@aegis/render-three/dist/input.js`,
       '@aegis/render-three/presentation': `${base}vendor/@aegis/render-three/dist/presentation/index.js`,
       '@aegis/render-three/presentation/schema': `${base}vendor/@aegis/render-three/dist/presentation/schema.js`,
       '@aegis/render-three/presentation/validate': `${base}vendor/@aegis/render-three/dist/presentation/validate.js`,
@@ -137,7 +148,7 @@ ${importMap()}
 ${body}
   <script type="module">
     import { boot } from '@aegis/render-three/client/boot';
-    boot(${scriptJson(config)});
+    boot(${browserConfig(config, game.graphicsCode)});
   </script>
 </body>
 </html>

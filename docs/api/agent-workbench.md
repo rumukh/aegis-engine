@@ -180,7 +180,7 @@ Read `status` first:
 | `offscreen`   | Only `includeOffscreen` recovers it. This takes precedence over obstruction.                       |
 | `unprojected` | The entity exists but neither frame includes it, e.g. the FPS camera itself. `projection` is null. |
 
-**Use `projection.renderScreen` to locate an FPS subject in a capture** and
+**Use `projection.renderScreen` to locate an FPS subject with the stock render rig** and
 `projection.semanticScreen` to compare with `--view frame`'s `screen`. The CLI calls
 `projectFpsPoint(world, point, viewport)` from `@aegis/render-three`, which shares the live
 camera setup without building a scene. Both coordinates use the top-left of `camera.viewport`
@@ -191,6 +191,8 @@ on the right** in the render camera, versus **(30.58, 100.35)** in the 320×180 
 For a capture with the same aspect ratio, scale each coordinate by the corresponding viewport
 dimension ratio. `renderScreen` is `null` outside FPS or when the point is outside the camera's
 depth range. A point past a side edge can still have useful out-of-range X or Y coordinates.
+Headless inspection does not load a [graphics module](game-distribution.md#game-owned-threejs-graphics).
+For a custom camera, use the browser's `aegis.project(x, y, z)` instead.
 
 `evidence: "semantic-frame"` and `pixelsChecked: false` are deliberate. FPS tests sight lines against
 the collision grid, not model geometry, lighting or pixels. A point behind the near plane

@@ -36,6 +36,7 @@ import { drainEventLines, toEventLines } from '../frame-events.js';
 import type { SceneFile } from '@aegis/content';
 import type { ModePlugin } from '@aegis/harness';
 import type { RenderAdapter } from '../adapter.js';
+import type { GraphicsLoader } from '../graphics.js';
 import { BINDINGS } from '../bindings.js';
 import type { ModeBindings } from '../bindings.js';
 import { systemClock, MAX_CATCHUP_SECONDS } from '../loop.js';
@@ -55,6 +56,7 @@ export interface StaticBootConfig {
   objective?: string;
   bindings?: ModeBindings;
   presentation?: ResolvedPresentation;
+  loadGraphics?: GraphicsLoader;
   /** URL slug of the game, e.g. `"iso"`. Used only for diagnostics. */
   gameId: string;
   /** The mode whose adapter draws it and whose bindings drive it. */
@@ -131,11 +133,13 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
 
   const mode = config.mode;
   const clock = config.clock ?? systemClock;
+  const withEvents = config.presentation !== undefined || config.loadGraphics !== undefined;
   const host = new PresentationHost({
     canvas,
     mode,
     ...(config.objective === undefined ? {} : { objective: config.objective }),
     ...(config.presentation === undefined ? {} : { presentation: config.presentation }),
+    ...(config.loadGraphics === undefined ? {} : { loadGraphics: config.loadGraphics }),
     ...(config.tickRate === undefined ? {} : { tickRate: config.tickRate }),
     onCommand: sendCommand,
     onGameplayBlocked: (blocked) => collector.setGameplayBlocked(blocked),
@@ -175,7 +179,21 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
   let fps = 0;
   let fpsWindowStart = clock();
   /** Waiters registered by {@link StaticDebugHandle.sync}, settled by the next frame's drain. */
-  let syncWaiters: (() => void)[] = [];
+  let syncWaiters: { resolve(): void; reject(error: unknown): void }[] = [];
+
+  const stop = (error: unknown): void => {
+    stopped = true;
+    globalThis.cancelAnimationFrame(animationFrame);
+    for (const waiter of syncWaiters) waiter.reject(error);
+    syncWaiters = [];
+  };
+  const stopPresentation = (error: unknown): void => {
+    stop(error);
+    host.fail(error);
+  };
+  void host.ready.catch((error: unknown) => {
+    if (!stopped) stop(error);
+  });
 
   const resize = (): void => {
     const width = canvas.clientWidth || globalThis.innerWidth;
@@ -185,7 +203,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
 
   function sendCommand(command: SessionCommand): void {
     // Keep the current loading/failure explanation intact until a real world exists.
-    if (!mounted) return;
+    if (!mounted || stopped) return;
     if (command === 'pause') {
       session.paused = !session.paused;
       collector.setPaused(session.paused);
@@ -197,7 +215,12 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
       collector.clear();
       steps = 0;
       cursor.eventCursor = 0;
-      host.reset(++generation);
+      try {
+        host.reset(++generation);
+      } catch (error) {
+        stopPresentation(error);
+        return;
+      }
     }
     lastFrameAt = clock();
     clockRevision++;
@@ -248,7 +271,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     const settling = syncWaiters;
     syncWaiters = [];
     session.input.submit(collector.take());
-    for (const resolve of settling) resolve();
+    for (const waiter of settling) waiter.resolve();
 
     // Wall-clock in, whole fixed ticks out. The simulation never sees a variable dt. The clamp is
     // the dev server's, derived from the accumulator's own budget so the two cannot disagree.
@@ -259,17 +282,12 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
       if (lastTick !== session.tick || observedGeneration !== generation) {
         applySnapshot(session.snapshot());
       }
-      host.receive(
-        drainEventLines(session.world.events, cursor, config.presentation !== undefined),
-        generation,
-      );
+      host.receive(drainEventLines(session.world.events, cursor, withEvents), generation);
       adapter.sync(mirror);
       host.present(lastTick, session.paused);
       host.render();
     } catch (error) {
-      stopped = true;
-      globalThis.cancelAnimationFrame(animationFrame);
-      host.fail(error);
+      stopPresentation(error);
       return;
     }
 
@@ -285,8 +303,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
 
   globalThis.addEventListener('resize', resize);
   globalThis.addEventListener('beforeunload', () => {
-    stopped = true;
-    globalThis.cancelAnimationFrame(animationFrame);
+    stop(new Error('[aegis] Input synchronization cancelled by page disposal.'));
     globalThis.removeEventListener('resize', resize);
     collector.dispose();
     host.dispose();
@@ -304,7 +321,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     frames: () => frames,
     paused: () => session.paused,
     snapshot: () => (lastSnapshot === null ? null : structuredClone(lastSnapshot)),
-    events: () => toEventLines(session.world.events.history(), config.presentation !== undefined),
+    events: () => toEventLines(session.world.events.history(), withEvents),
     project(x: number, y: number, z: number): { x: number; y: number } | null {
       if (mounted) adapter.sync(mirror);
       const ndc = new Vector3(x, y, z).project(adapter.camera);
@@ -316,7 +333,8 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
       };
     },
     sync(): Promise<void> {
-      return new Promise<void>((resolve) => syncWaiters.push(resolve));
+      if (stopped) return Promise.reject(new Error('[aegis] The static client has stopped.'));
+      return new Promise<void>((resolve, reject) => syncWaiters.push({ resolve, reject }));
     },
   };
   (globalThis as unknown as { aegis: StaticDebugHandle }).aegis = debug;

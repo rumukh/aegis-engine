@@ -263,6 +263,8 @@ plugin is the honest answer — `ledge-hop/aegis.json`:
 
 `aegis scaffold game` writes a manifest with playable entry paths in addition to these
 headless fields. This minimal legacy manifest is sufficient for the hand-authored scene.
+For game-owned Three.js scenes, cameras or postprocessing, add `--graphics` to the game
+scaffold or set `graphics` in `aegis.json`. See [game-owned graphics](docs/api/game-distribution.md#game-owned-threejs-graphics).
 
 ### 2.2 Scene anatomy
 

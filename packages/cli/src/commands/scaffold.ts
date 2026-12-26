@@ -23,7 +23,7 @@
  * removes what this invocation created rather than leaving a half-scaffolded directory.
  * @packageDocumentation
  */
-import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { GAME_MODES } from '@aegis/core';
 import type { GameMode } from '@aegis/core';
@@ -46,12 +46,14 @@ const USAGE = [
   '                    resources) + presentation + input script + starter GameTest into <name>/,',
   '                    ready for: aegis validate / run / test / play / export.',
   '  --mode <mode>     platformer | iso | fps (default: platformer).',
+  '  --graphics        Game only: add an editable Three.js graphics module.',
   '  --out <dir>       Base directory to write into (default: cwd).',
   '  --force           Overwrite existing files.',
   '  --json            Emit the list of written files as JSON.',
   '',
   'Examples:',
   '  aegis scaffold game my-first --mode platformer',
+  '  aegis scaffold game eclipse --mode fps --graphics',
   '  aegis scaffold scene level2 --mode iso',
   '  aegis scaffold test smoke --mode fps',
 ].join('\n');
@@ -420,11 +422,13 @@ function testDoc(name: string, mode: GameMode, sceneRel: string, fromManifest = 
  * configuration the default instead of a thing you have to know about, and it is the one line you
  * edit when the game grows its own composed plugin.
  */
-function configDoc(name: string, mode: GameMode): string {
+function configDoc(name: string, mode: GameMode, graphics: boolean): string {
   return doc({
     id: name,
     scene: `./${name}.scene.json`,
     presentation: `./${name}.presentation.json`,
+    ...(graphics ? { graphics: `./${name}.graphics.ts` } : {}),
+    ...(graphics && mode === 'fps' ? { objective: 'Approach the ring to lift the eclipse.' } : {}),
     input: `./${name}.input`,
     plugin: mode,
     tests: [`./${name}.gametest.mjs`],
@@ -441,7 +445,7 @@ function pluginIdent(name: string): string {
 }
 
 /** Compute the artifacts for a scaffold kind. */
-function artifactsFor(kind: Kind, name: string, mode: GameMode): Artifact[] {
+function artifactsFor(kind: Kind, name: string, mode: GameMode, graphics: boolean): Artifact[] {
   switch (kind) {
     case 'game':
       // No standalone `<name>.tilemap.json`. The scene embeds its level data under `resources`,
@@ -451,20 +455,37 @@ function artifactsFor(kind: Kind, name: string, mode: GameMode): Artifact[] {
       // scaffold tilemap <name>` still writes a standalone document for the case where that is
       // what you actually want (authoring it, validating it, pasting it into `resources`).
       return [
-        { rel: `${name}/aegis.json`, content: configDoc(name, mode) },
+        { rel: `${name}/aegis.json`, content: configDoc(name, mode, graphics) },
         { rel: `${name}/${name}.scene.json`, content: sceneDoc(name, mode) },
         { rel: `${name}/${name}.input`, content: inputDoc(mode) },
         {
           rel: `${name}/${name}.presentation.json`,
           content: doc({
             aegis: 'presentation/1',
-            ui: { eyebrow: `${name} · ${mode}`, accent: '#68d7bc' },
+            ui:
+              graphics && mode === 'fps'
+                ? { eyebrow: 'Eclipse causeway', accent: '#ffc478', layout: 'cinematic' }
+                : { eyebrow: `${name} · ${mode}`, accent: '#68d7bc' },
           }),
         },
         {
           rel: `${name}/${name}.gametest.mjs`,
           content: testDoc(name, mode, `${name}.scene.json`, true),
         },
+        ...(graphics
+          ? [
+              {
+                rel: `${name}/${name}.graphics.ts`,
+                content: readFileSync(
+                  new URL(
+                    `../../templates/${mode === 'fps' ? 'fps' : 'mode'}.graphics.ts`,
+                    import.meta.url,
+                  ),
+                  'utf8',
+                ),
+              },
+            ]
+          : []),
       ];
     case 'scene':
       return [{ rel: `${name}.scene.json`, content: sceneDoc(name, mode) }];
@@ -518,7 +539,7 @@ export const scaffoldCommand: Command = {
   name: 'scaffold',
   summary: 'Generate a game, scene, tilemap, prefab or test from a template.',
   usage: USAGE,
-  flags: { mode: 'value', out: 'value', force: 'boolean' },
+  flags: { mode: 'value', out: 'value', graphics: 'boolean', force: 'boolean' },
   run(ctx: CommandContext): Promise<number> {
     const { args, io } = ctx;
     const kindArg = requirePositional(args, 0, 'kind', 'aegis scaffold <kind> <name>');
@@ -537,9 +558,16 @@ export const scaffoldCommand: Command = {
         'A game name must be a URL slug (letters, digits, "_" or "-").',
       );
     const mode = flagChoice(args, 'mode', GAME_MODES, 'platformer');
+    const graphics = flagBool(args, 'graphics');
+    if (graphics && kind !== 'game')
+      throw new AegisCliError(CliCode.InvalidFlagValue, 'Use --graphics with scaffold game.');
     const baseDir = resolvePath(io, flagString(args, 'out') ?? '.');
 
-    const written = writeAll(baseDir, artifactsFor(kind, name, mode), flagBool(args, 'force'));
+    const written = writeAll(
+      baseDir,
+      artifactsFor(kind, name, mode, graphics),
+      flagBool(args, 'force'),
+    );
 
     if (flagBool(args, 'json')) {
       io.out(json({ kind, name, mode, out: flagString(args, 'out') ?? '.', files: written }));

@@ -357,6 +357,21 @@ A final-state hash also cannot describe when every beat occurred, so the PoCs ad
 pin trajectories and meaningful event timing. GPU pixel identity across machines is not
 part of the gameplay determinism contract.
 
+## Write the graphics in game code
+
+From the engine checkout, keep the generated project in `out` so the engine's own lint
+and formatting rules don't scan the standalone game.
+
+```powershell
+npx --no-install aegis scaffold game eclipse --mode fps --graphics --out out
+npx --no-install aegis play out\eclipse
+```
+
+Approach the glowing ring to lift the eclipse. The [editable starter](packages/cli/templates/fps.graphics.ts)
+owns its Three.js scene, shader sky, reflections and bloom. The same `graphics` module runs
+in `aegis play` and `aegis export`. Start from a blank scene or call `useMode()` to extend a
+mode's visuals without replacing its camera and picking. [Graphics API and examples](docs/api/game-distribution.md#game-owned-threejs-graphics).
+
 ## Iterate on assets without running a game
 
 ![Aegis asset studio showing the operative model, animation clip controls, camera settings and asset statistics, with no game running](docs/images/asset-studio.png)

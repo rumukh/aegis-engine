@@ -7,7 +7,14 @@ import { json } from '../format.js';
 import { loadGameProject, staticGame } from '../game-project.js';
 import { flagBool, flagChoice, flagInt, flagString } from './shared.js';
 
-const reads = ['aegis.json', 'scene/1', 'presentation/1', 'input-script', 'asset-rights/1'];
+const reads = [
+  'aegis.json',
+  'scene/1',
+  'presentation/1',
+  'graphics-module',
+  'input-script',
+  'asset-rights/1',
+];
 
 export const playCommand: Command = {
   name: 'play',
