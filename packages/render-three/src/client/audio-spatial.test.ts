@@ -42,6 +42,13 @@ class FakeNode {
 class FakeGain extends FakeNode {
   gain = new FakeParam(1);
 }
+class FakeLimiter extends FakeNode {
+  threshold = new FakeParam(-24);
+  knee = new FakeParam(30);
+  ratio = new FakeParam(12);
+  attack = new FakeParam(0.003);
+  release = new FakeParam(0.25);
+}
 class FakeFilter extends FakeNode {
   frequency = new FakeParam(350);
   Q = new FakeParam(1);
@@ -85,6 +92,7 @@ class FakeContext {
   destination = {};
   listener = new FakeListener();
   onstatechange: (() => void) | null = null;
+  /** Every gain except the limiter's own level. */
   gains: FakeGain[] = [];
   filters: FakeFilter[] = [];
   sources: FakeSource[] = [];
@@ -101,6 +109,10 @@ class FakeContext {
     const gain = new FakeGain();
     this.gains.push(gain);
     return gain as unknown as GainNode;
+  });
+  createDynamicsCompressor = vi.fn((): DynamicsCompressorNode => {
+    this.createGain.mockReturnValueOnce(new FakeGain() as unknown as GainNode);
+    return new FakeLimiter() as unknown as DynamicsCompressorNode;
   });
   createBiquadFilter = vi.fn((): BiquadFilterNode => {
     const filter = new FakeFilter();

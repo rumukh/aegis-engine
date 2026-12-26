@@ -10,6 +10,16 @@ class FakeGain {
   disconnect = vi.fn();
 }
 
+class FakeLimiter {
+  threshold = { value: -24 };
+  knee = { value: 30 };
+  ratio = { value: 12 };
+  attack = { value: 0.003, setValueAtTime: vi.fn() };
+  release = { value: 0.25 };
+  connect = vi.fn();
+  disconnect = vi.fn();
+}
+
 class FakeSource {
   buffer: AudioBuffer | null = null;
   loop = false;
@@ -25,10 +35,14 @@ class FakeSource {
 }
 
 class FakeContext {
+  currentTime = 0;
   state: AudioContextState = 'suspended';
   destination = {};
   onstatechange: (() => void) | null = null;
+  /** Every gain except the limiter's own `level`. */
   gains: FakeGain[] = [];
+  limiter = new FakeLimiter();
+  level = new FakeGain();
   sources: FakeSource[] = [];
   decoded = { duration: 1 } as AudioBuffer;
   decodeAudioData = vi.fn(async (_bytes: ArrayBuffer): Promise<AudioBuffer> => this.decoded);
@@ -39,6 +53,10 @@ class FakeContext {
     const gain = new FakeGain();
     this.gains.push(gain);
     return gain as unknown as GainNode;
+  });
+  createDynamicsCompressor = vi.fn((): DynamicsCompressorNode => {
+    this.createGain.mockReturnValueOnce(this.level as unknown as GainNode);
+    return this.limiter as unknown as DynamicsCompressorNode;
   });
   createBufferSource = vi.fn((): AudioBufferSourceNode => {
     const source = new FakeSource();
@@ -133,7 +151,9 @@ describe('gesture-gated shared audio', () => {
     expect(bytes.byteLength).toBe(4);
     expect(context.decodeAudioData.mock.calls[0]?.[0]).not.toBe(bytes);
     expect(context.gains[0]?.gain.value).toBe(0.7);
-    expect(context.gains[0]?.connect).toHaveBeenCalledWith(context.destination);
+    expect(context.gains[0]?.connect).toHaveBeenCalledExactlyOnceWith(context.limiter);
+    expect(context.limiter.connect).toHaveBeenCalledExactlyOnceWith(context.level);
+    expect(context.level.connect).toHaveBeenCalledExactlyOnceWith(context.destination);
     expect(context.sources[0]?.loop).toBe(true);
     expect(context.gains[1]?.gain.value).toBe(0.25);
     controller.consume([cue(1, 0)], 0, 1);
@@ -316,6 +336,8 @@ describe('audio event identity, tick timing and bounds', () => {
     expect(source.disconnect).toHaveBeenCalledOnce();
     expect(context.gains[1]?.disconnect).toHaveBeenCalledOnce();
     expect(context.gains[0]?.disconnect).toHaveBeenCalledOnce();
+    expect(context.limiter.disconnect).toHaveBeenCalledOnce();
+    expect(context.level.disconnect).toHaveBeenCalledOnce();
     expect(context.close).toHaveBeenCalledOnce();
   });
 
@@ -361,6 +383,7 @@ describe('audio failures and asynchronous disposal', () => {
     context.createGain.mockReturnValueOnce(failedOutput as unknown as GainNode);
     await expect(controller.unlock()).rejects.toThrow('Audio output could not connect');
     expect(failedOutput.disconnect).toHaveBeenCalledOnce();
+    expect(context.limiter.disconnect).toHaveBeenCalledOnce();
     expect(controller.state()).toMatchObject({
       status: 'error',
       error: expect.stringContaining('output connection failed'),
@@ -368,7 +391,7 @@ describe('audio failures and asynchronous disposal', () => {
     await controller.unlock();
     expect(contextFactory).toHaveBeenCalledOnce();
     expect(controller.state()).toMatchObject({ status: 'ready', voices: 1 });
-    expect(context.gains[0]?.connect).toHaveBeenCalledWith(context.destination);
+    expect(context.gains[0]?.connect).toHaveBeenCalledWith(context.limiter);
   });
 
   it('rejects decode failures with the asset ID and supports explicit retry in the same context', async () => {

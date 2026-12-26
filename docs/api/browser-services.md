@@ -233,6 +233,9 @@ most two music voices; rapid replacements discard obsolete fades. Same-state
 updates are idempotent. Silence survives pause/unlock without reviving a previous
 loop. These are authored tempo/intensity variants, not pitch-preserving time
 stretching.
+All buses end in one limiter: a line, music and effects that are together louder
+than full scale are held down instead of crackling. Sound below −3 dB passes
+unchanged. The limiter delays everything by 6 ms, which `clock()` does not count.
 Atmosphere-only interruption also publishes `blocked`, zero active voices and a
 gesture-required error. `resume()` rejects while desired audio remains suspended;
 `unlock()` recovers exactly one currently selected loop and clears the blocked
@@ -256,7 +259,10 @@ browser-managed streaming media. Existing renderer quality limits remain
 8/16/24/32 voices and its existing cue semantics remain unchanged.
 
 Renderer audio and narration share extracted production `releaseAudioVoice`,
-`cleanupAudioActions` and `rampAudioGain`; the DOM path imports no renderer types.
+`cleanupAudioActions`, `rampAudioGain` and `connectAudioOutput`; the DOM path imports
+no renderer types. `connectAudioOutput(context)` is the limiter: connect your own
+Web Audio nodes to its `input` instead of `context.destination`, and call `disconnect()`
+when done.
 The legacy renderer imports only the declared `/audio/nodes` entry. Its shared
 dev/preview import map, preview vendor allowlist and static module crawler resolve
 that entry, including relative nested-deployment URLs. Preview does not expose

@@ -738,6 +738,32 @@ describe('browser lifecycle review regressions', () => {
     expect(result.completions).toBe(0);
   });
 
+  it('holds loud sounds together below full scale and leaves quiet sound alone', async () => {
+    const result = await execute<{ raw: number; held: number; change: number }>(`
+      const {connectAudioOutput}=await import('./sdk/audio/nodes.js');
+      const rate=48000,lookAhead=.006*rate;
+      const play=async(volume,start,limited)=>{
+        const context=new OfflineAudioContext(1,rate,rate);
+        const output=limited?connectAudioOutput(context).input:context.destination;
+        for(const frequency of [110,196,330,523]){
+          const tone=context.createOscillator(),gain=context.createGain();
+          tone.frequency.value=frequency;gain.gain.value=volume;
+          tone.connect(gain).connect(output);tone.start(start);
+        }
+        return (await context.startRendering()).getChannelData(0);
+      };
+      const peak=(samples)=>samples.reduce((top,value)=>Math.max(top,Math.abs(value)),0);
+      const quiet=await play(.15,0,false),through=await play(.15,0,true);
+      return {raw:peak(await play(.7,.1,false)),held:peak(await play(.7,.1,true)),
+        change:peak(quiet.subarray(0,rate-lookAhead).map((value,i)=>value-through[i+lookAhead]))};
+    `);
+    expect(result.raw).toBeGreaterThan(2);
+    expect(result.held).toBeGreaterThan(0.5);
+    expect(result.held).toBeLessThanOrEqual(1);
+    // From the first sample on: a limiter that has not settled fades in the first word.
+    expect(result.change).toBeLessThan(0.01);
+  });
+
   it('regression: ambience-only interruption publishes blocked state and recovers one loop, not silence', async () => {
     await page.send('Page.bringToFront');
     await click(page, 20, 20);

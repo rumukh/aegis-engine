@@ -398,8 +398,10 @@ Event cues accept `maxVoices`, `fadeSeconds`, the same `spatial`, and
 invalid authored payload path is an error. The predicate selects authored media; it does not
 introduce random behavior. `voiceGroup: "dialogue"` optionally makes all cues in that named
 group monophonic: a new voice replaces the previous one even across different cue events.
-`audio.headroom` multiplies master volume once (default 1); it is not a limiter or loudness
-normalizer. Author source loudness and mix gains deliberately.
+`audio.headroom` multiplies master volume once (default 1); it is not a loudness normalizer.
+Behind it, a limiter holds down peaks above −3 dB, so several loud cues at once do not crackle.
+Quieter sound passes unchanged, 6 ms later. A mix that keeps hitting the limiter sounds flat:
+author source loudness and mix gains deliberately.
 
 `caption: { text, speaker?, durationTicks? }` emits readable metadata even while sound is locked
 or muted. Default caption duration is 240 ticks. Caption-only cues may omit `asset`. Event

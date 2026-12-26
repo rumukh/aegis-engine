@@ -1,5 +1,11 @@
 import type { EventLine } from '../protocol.js';
-import { cleanupAudioActions, rampAudioGain, releaseAudioVoice } from '@aegis/browser/audio/nodes';
+import {
+  cleanupAudioActions,
+  connectAudioOutput,
+  rampAudioGain,
+  releaseAudioVoice,
+} from '@aegis/browser/audio/nodes';
+import type { AudioOutput } from '@aegis/browser/audio/nodes';
 import { QUALITY } from '../presentation/schema.js';
 import type {
   AudioCue,
@@ -120,6 +126,7 @@ export function createAudio(options: AudioOptions): AudioController {
   let quality = options.quality ?? 'standard';
   let context: AudioContext | undefined;
   let master: GainNode | undefined;
+  let output: AudioOutput | undefined;
   let pending: Promise<void> | undefined;
   let attempt = 0;
   let disposed = false;
@@ -432,13 +439,15 @@ export function createAudio(options: AudioOptions): AudioController {
           throw new Error('The audio context was closed.');
         }
         if (master === undefined) {
-          const output = context.createGain();
+          const volume = context.createGain();
+          const way = connectAudioOutput(context);
           try {
-            output.gain.value = muted ? 0 : masterVolume;
-            output.connect(context.destination);
-            master = output;
+            volume.gain.value = muted ? 0 : masterVolume;
+            volume.connect(way.input);
+            master = volume;
+            output = way;
           } catch (cause) {
-            const errors = cleanup([() => output.disconnect()]);
+            const errors = cleanup([() => volume.disconnect(), () => way.disconnect()]);
             throw new AggregateError([cause, ...errors], 'Audio output could not connect');
           }
         }
@@ -605,7 +614,7 @@ export function createAudio(options: AudioOptions): AudioController {
       legacyCounts.clear();
       cooldowns.clear();
       const errors = stopAll();
-      errors.push(...cleanup([() => master?.disconnect()]));
+      errors.push(...cleanup([() => master?.disconnect(), () => output?.disconnect()]));
       if (context !== undefined) {
         context.onstatechange = null;
         if (context.state !== 'closed') {
@@ -617,6 +626,7 @@ export function createAudio(options: AudioOptions): AudioController {
         }
       }
       master = undefined;
+      output = undefined;
       context = undefined;
       status = 'unavailable';
       error = undefined;

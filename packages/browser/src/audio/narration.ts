@@ -6,8 +6,8 @@ import {
   requireInteger,
 } from '../errors.js';
 import { checkSchemes, localAssetUrl, readBoundedResponse, RequestPool } from '../io.js';
-import { rampAudioGain, releaseAudioVoice } from './nodes.js';
-import type { GainRamp, OwnedAudioVoice } from './nodes.js';
+import { connectAudioOutput, rampAudioGain, releaseAudioVoice } from './nodes.js';
+import type { AudioOutput, GainRamp, OwnedAudioVoice } from './nodes.js';
 
 export type AudioBus = 'narration' | 'music' | 'effects';
 export type NarrationLineKind = 'line' | 'label';
@@ -199,6 +199,7 @@ export function createNarration(options: NarrationOptions) {
     throw new BrowserServiceError('invalid-data', 'Invalid duck gain.');
   const volumes: Record<AudioBus, number> = { narration: 1, music: 1, effects: 1 };
   const buses: Partial<Record<AudioBus, GainNode>> = {};
+  let output: AudioOutput | undefined;
   let context: AudioContext | undefined;
   let unlocked: Promise<void> | undefined;
   let unlockTimer: ReturnType<typeof setTimeout> | undefined;
@@ -622,11 +623,10 @@ export function createNarration(options: NarrationOptions) {
         if (!options.contextFactory && typeof globalThis.AudioContext !== 'function')
           throw new BrowserServiceError('unavailable', 'Web Audio is unavailable.');
         context = options.contextFactory ? options.contextFactory() : new AudioContext();
-        for (const name of ['narration', 'music', 'effects'] as const) {
-          const node = context.createGain();
-          node.connect(context.destination);
-          buses[name] = node;
-        }
+        for (const name of ['narration', 'music', 'effects'] as const)
+          buses[name] = context.createGain();
+        output = connectAudioOutput(context);
+        for (const node of Object.values(buses)) node.connect(output.input);
         context.onstatechange = () => {
           if (disposed || context?.state === 'running') return;
           effectsGeneration++;
@@ -1051,6 +1051,7 @@ export function createNarration(options: NarrationOptions) {
       listeners.clear();
       stopVoices();
       for (const node of Object.values(buses)) node.disconnect();
+      output?.disconnect();
       if (context) {
         context.onstatechange = null;
         if (context.state !== 'closed') await context.close();

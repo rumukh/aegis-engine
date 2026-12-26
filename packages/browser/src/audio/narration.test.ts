@@ -14,16 +14,23 @@ class FakeParam {
   }
 }
 class FakeNode {
-  connected = 0;
-  connect(): void {
-    this.connected++;
+  to: FakeNode[] = [];
+  connect(target: FakeNode): void {
+    this.to.push(target);
   }
   disconnect(): void {
-    this.connected = 0;
+    this.to = [];
   }
 }
 class FakeGain extends FakeNode {
   gain = new FakeParam();
+}
+class FakeLimiter extends FakeNode {
+  threshold = new FakeParam();
+  knee = new FakeParam();
+  ratio = new FakeParam();
+  attack = new FakeParam();
+  release = new FakeParam();
 }
 class FakeSource extends FakeNode {
   buffer: { duration: number } | null = null;
@@ -51,11 +58,15 @@ class FakeContext {
   baseLatency = 0;
   outputLatency = 0;
   destination = new FakeNode();
+  limiter = new FakeLimiter();
   sources: FakeSource[] = [];
   onstatechange: (() => void) | null = null;
   outputStamp?: { contextTime: number; performanceTime: number };
   createGain(): FakeGain {
     return new FakeGain();
+  }
+  createDynamicsCompressor(): FakeLimiter {
+    return this.limiter;
   }
   createBufferSource(): FakeSource {
     return new FakeSource(this);
@@ -375,6 +386,28 @@ describe('effects and preloading (issue #13)', () => {
     await t.narration.playEffect('case', 'fx');
     expect(t.narration.state().effectError).toBeUndefined();
     expect(t.summary()).toEqual(['start:one']);
+  });
+
+  it('sends every bus through one limiter and disconnects it all', async () => {
+    const t = setup();
+    const gains: FakeGain[] = [];
+    const create = t.context.createGain.bind(t.context);
+    t.context.createGain = () => {
+      const node = create();
+      gains.push(node);
+      return node;
+    };
+    await t.narration.unlock();
+    const level = gains.pop()!;
+    expect(gains.map((bus) => bus.to)).toEqual([
+      [t.context.limiter],
+      [t.context.limiter],
+      [t.context.limiter],
+    ]);
+    expect(t.context.limiter.to).toEqual([level]);
+    expect(level.to).toEqual([t.context.destination]);
+    await t.narration.dispose();
+    expect([...gains, t.context.limiter, level].flatMap((node) => node.to)).toEqual([]);
   });
 
   it('sets atmosphere loop points and validates them', async () => {
