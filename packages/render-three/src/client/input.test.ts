@@ -208,6 +208,32 @@ describe('gameplay input and UI controls', () => {
   });
 
   describe('controller collector integration', () => {
+    it('turns a hand-over between controllers into a new press, even of an action still held', () => {
+      dom = installFakeDom();
+      const pads = [virtualGamepad(0), virtualGamepad(1)];
+      vi.stubGlobal('navigator', { getGamepads: () => pads });
+      collector = createInputCollector({
+        canvas: dom.canvas,
+        bindings: BINDINGS.platformer,
+        pick: () => null,
+        onCommand: () => undefined,
+      });
+      collector.poll(0);
+      pads[0]!.buttons[0]!.value = 1;
+      collector.poll(0);
+      expect(collector.take()).toMatchObject({ held: ['Jump'], pressed: ['Jump'], released: [] });
+      collector.poll(0);
+      expect(collector.take()).toMatchObject({ held: ['Jump'], pressed: [], released: [] });
+      pads[1]!.buttons[0]!.value = 1;
+      collector.poll(0);
+      expect(collector.gamepad?.device?.index).toBe(1);
+      expect(collector.take()).toMatchObject({
+        held: ['Jump'],
+        pressed: ['Jump'],
+        released: ['Jump'],
+      });
+    });
+
     it('does not arm in an initially unfocused page and resumes only after neutral', () => {
       dom = installFakeDom();
       Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true });

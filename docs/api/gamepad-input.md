@@ -39,11 +39,17 @@ is pressed; release the controls afterward to arm it. A non-standard mapping is 
 a permissions-policy `SecurityError` reports `blocked`. Unexpected API errors propagate.
 Serve over HTTPS or localhost and permit `gamepad` when embedding in an iframe.
 
-Selection is sticky: the lowest-index connected standard device is selected first and retained
-until disconnected/replaced. `index` pins a specific slot. Additional idle controllers cannot
-steal input. `getGamepads` can inject an alternate reader for an embedding or an automated test;
-real `navigator.getGamepads()` is the default. This is a single-controller adapter, not local
-multiplayer routing. Use one explicitly indexed instance per player if needed.
+Without `index` the adapter follows **the controller in use**. It starts with the lowest-index
+connected standard device. Another one takes over when somebody presses a bound button on it, or
+pushes a stick or trigger at least halfway. That first press already counts. The same sample
+releases whatever the previous controller held, and `device` names the new one. Idle, drifting and
+non-standard controllers cannot steal input; if two are pressed in the same frame, the one already
+in use keeps control.
+
+`index` pins a specific slot: it never switches and never falls back. `getGamepads` can inject an
+alternate reader for an embedding or an automated test; real `navigator.getGamepads()` is the
+default. This is a single-controller adapter, not local multiplayer routing. Use one explicitly
+indexed instance per player if needed.
 
 ## Binding data
 
@@ -70,6 +76,8 @@ be observed by the browser API. Disconnect emits one release and clears analog s
 The first connection, replacement, reconnection, `clear()` and `resume()` require all bound
 controls to return to neutral before rearming. This prevents a held trigger or menu confirmation
 from becoming a new gameplay press. `armed` exposes that distinction even when a device is `ready`.
+Each controller has to meet this on its own before it can take over: a control that was already
+held when it connected, across a `clear()`, or when its controller lost the selection is no press.
 `clear()` drops levels and emits any outstanding releases
 on the next sample. `suspend()` returns neutral input; `resume()` enables neutral rearming.
 `dispose()` removes owned listeners and permanently stops capture.

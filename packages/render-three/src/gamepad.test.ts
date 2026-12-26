@@ -319,31 +319,31 @@ describe('selection and neutral rearming', () => {
     expect(input.sample().pressed).toEqual(['Jump']);
   });
 
-  it('selects the lowest standard index, not array position or the most active device', () => {
+  it('starts with the lowest standard index, not array position, and keeps it while others idle', () => {
     const { input, pad, state } = rig(movement, device(5));
     const lower = device(2);
     const unsupported = { ...device(0), mapping: '' };
     state.devices = [pad, null, unsupported, lower];
     expect(input.sample().device?.index).toBe(2);
-    button(pad, 0, 1);
-    pad.axes[0] = 1;
+    button(unsupported, 0, 1);
     expect(input.sample()).toMatchObject({ device: { index: 2 }, held: [], activity: 0 });
     button(lower, 0, 1);
     expect(input.sample().pressed).toEqual(['Jump']);
-    const newlyConnected = device(1);
-    state.devices.unshift(newlyConnected);
+    state.devices.unshift(device(1));
     button(lower, 0, 0);
     expect(input.sample()).toMatchObject({ device: { index: 2 }, released: ['Jump'] });
-    button(newlyConnected, 0, 1);
-    expect(input.sample()).toMatchObject({ device: { index: 2 }, pressed: [], activity: 1 });
+    expect(input.sample()).toMatchObject({ device: { index: 2 }, activity: 1 });
   });
 
-  it('pins an explicit hardware index without falling back to a different slot', () => {
+  it('pins an explicit hardware index without falling back to a different slot or following its use', () => {
     const { input, pad, state } = rig(movement, device(0), 4);
     expect(input.sample()).toMatchObject({ status: 'no-device', device: null });
     const target = device(4);
     state.devices = [target, pad];
     expect(input.sample().device?.index).toBe(4);
+    button(pad, 0, 1);
+    pad.axes[0] = 1;
+    expect(input.sample()).toMatchObject({ device: { index: 4 }, held: [], axes: zeroMovement });
     button(target, 0, 1);
     expect(input.sample().held).toEqual(['Jump']);
     target.connected = false;
@@ -463,6 +463,118 @@ describe('selection and neutral rearming', () => {
     input.sample();
     button(pad, 0, 1);
     expect(input.sample().pressed).toEqual(['Jump']);
+  });
+});
+
+describe('following the controller in use', () => {
+  function pair() {
+    const first = device(0);
+    const second = device(1);
+    const { input, state } = rig(movement, first);
+    state.devices = [first, second];
+    expect(input.sample()).toMatchObject({ armed: true, device: { index: 0 } });
+    return { input, first, second };
+  }
+
+  it('answers the first press on another controller and releases what the previous one held', () => {
+    const { input, first, second } = pair();
+    button(first, 0, 1);
+    first.axes[0] = 1;
+    input.sample();
+    button(second, 0, 1);
+    expect(input.sample()).toMatchObject({
+      armed: true,
+      device: { index: 1 },
+      lastActiveDevice: { index: 1 },
+      held: ['Jump'],
+      pressed: ['Jump'],
+      released: ['Jump'],
+      axes: zeroMovement,
+      activity: 2,
+    });
+    // What the first one still holds is not a press; after neutral its next one is.
+    button(second, 0, 0);
+    expect(input.sample()).toMatchObject({ device: { index: 1 }, released: ['Jump'] });
+    expect(input.sample()).toMatchObject({ device: { index: 1 }, pressed: [], axes: zeroMovement });
+    button(first, 0, 0);
+    first.axes[0] = 0;
+    input.sample();
+    button(first, 0, 1);
+    expect(input.sample()).toMatchObject({ device: { index: 0 }, pressed: ['Jump'] });
+  });
+
+  it.each(['connected', 'cleared', 'resumed'] as const)(
+    'does not let a control held since it %s take over before neutral',
+    (cause) => {
+      const { input, second } = pair();
+      if (cause === 'connected') {
+        second.connected = false;
+        input.sample();
+        second.connected = true;
+      }
+      button(second, 0, 1);
+      if (cause === 'cleared') input.clear();
+      else if (cause === 'resumed') {
+        input.suspend();
+        input.resume();
+      }
+      expect(input.sample()).toMatchObject({ device: { index: 0 }, held: [], pressed: [] });
+      expect(input.sample()).toMatchObject({ device: { index: 0 }, held: [], pressed: [] });
+      button(second, 0, 0);
+      input.sample();
+      button(second, 0, 1);
+      expect(input.sample()).toMatchObject({ device: { index: 1 }, pressed: ['Jump'] });
+    },
+  );
+
+  it('needs a deliberate push of a stick or trigger, not drift or a light touch', () => {
+    const first = device(0);
+    const second = device(1);
+    const { input, state } = rig(
+      { ...movement, buttons: [{ button: 7, axis: 'Throttle', scale: 0.1 }] },
+      first,
+    );
+    state.devices = [first, second];
+    input.sample();
+    second.axes[0] = 0.49;
+    button(second, 7, 0.4);
+    expect(input.sample()).toMatchObject({ device: { index: 0 }, axes: { MoveX: 0, Throttle: 0 } });
+    second.axes[0] = 0.5;
+    expect(input.sample()).toMatchObject({
+      device: { index: 1 },
+      axes: { MoveX: expect.closeTo(0.375, 14), Throttle: expect.closeTo(0.04, 14) },
+    });
+    second.axes[0] = 0;
+    button(first, 7, 0.5);
+    expect(input.sample()).toMatchObject({ device: { index: 0 }, axes: { MoveX: 0 } });
+  });
+
+  it('keeps the controller in use when both are pressed in the same frame', () => {
+    const { input, first, second } = pair();
+    button(first, 0, 1);
+    button(second, 0, 1);
+    expect(input.sample()).toMatchObject({ device: { index: 0 }, pressed: ['Jump'] });
+  });
+});
+
+describe('buttons as a user gesture', () => {
+  it('reports a full press on any controller, before arming and without a binding', () => {
+    const { input, pad, state } = rig();
+    const foreign = { ...device(3), mapping: '' };
+    state.devices = [pad, foreign];
+    expect(input.sample().buttonDown).toBe(false);
+    button(foreign, 9, 1);
+    expect(input.sample()).toMatchObject({ buttonDown: true, pressed: [] });
+    button(foreign, 9, 0);
+    // Chromium does not accept a half-pulled trigger either.
+    button(pad, 7, 0.9);
+    expect(input.sample().buttonDown).toBe(false);
+    button(pad, 7, 0.91);
+    expect(input.sample()).toMatchObject({ buttonDown: true, held: [] });
+    input.clear();
+    expect(input.sample()).toMatchObject({ buttonDown: true, armed: true });
+    input.suspend();
+    expect(input.sample().buttonDown).toBe(false);
   });
 });
 
@@ -680,6 +792,7 @@ describe('hardware boundary and feature detection', () => {
       expect(input.sample()).toEqual({
         status: 'unsupported',
         armed: false,
+        buttonDown: false,
         device: null,
         lastActiveDevice: null,
         activity: 0,

@@ -99,6 +99,7 @@ export function createInputCollector(options: InputCollectorOptions): InputColle
   let disposed = false;
   let lastActiveDevice: InputDevice = null;
   let gamepad: GamepadSample | null = null;
+  let padInUse = '';
   let lastActivity = 0;
   let cursor = { x: 0.5, y: 0.5 };
   let cursorVisible = false;
@@ -362,6 +363,12 @@ export function createInputCollector(options: InputCollectorOptions): InputColle
         buffer.removeSource('gamepad');
         hideCursor();
         return;
+      }
+      // The same action held on both controllers is a release and a new press, not one long hold.
+      const inUse = gamepad.device === null ? '' : `${gamepad.device.index}:${gamepad.device.id}`;
+      if (inUse !== padInUse) {
+        padInUse = inUse;
+        buffer.removeSource('gamepad');
       }
       const look = profile?.look;
       const pointer = profile?.pointer;

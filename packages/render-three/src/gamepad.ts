@@ -66,6 +66,11 @@ export type GamepadStatus =
 export interface GamepadSample {
   /** True only after the selected device has passed the neutral interlock and can emit input. */
   readonly armed: boolean;
+  /**
+   * A button of any connected controller is fully down: bound or not, armed or not, whatever its
+   * mapping. Browsers accept that as a user gesture but send no event for it, so start sound here.
+   */
+  readonly buttonDown: boolean;
   held: readonly string[];
   pressed: readonly string[];
   released: readonly string[];
@@ -93,6 +98,11 @@ export interface GamepadInput {
   resume(): void;
   dispose(): void;
 }
+
+/** Another controller takes over with a bound button, or a stick or trigger pushed this far. */
+const DELIBERATE = 0.5;
+/** Chromium's threshold for a user gesture, so that lightly touched triggers do not count. */
+const GESTURE = 0.9;
 
 function invalid(path: string, requirement: string): never {
   throw new Error(`[aegis] Gamepad input: ${path} ${requirement}.`);
@@ -220,9 +230,10 @@ function sameDevice(left: GamepadDeviceInfo, right: GamepadDeviceInfo): boolean 
 }
 
 /**
- * Sample one sticky, standard-mapped controller. A pinned index never falls back to another
- * slot. Selection, reconnects, clear and resume all require a neutral sample before input can
- * produce edges. Actions combine by ownership (OR); repeated analog output names sum and clamp.
+ * Sample one standard-mapped controller: the pinned slot, or else whichever is being used. A
+ * pinned index never falls back to another slot. Every controller must have been neutral since it
+ * connected, since clear and resume, and since it lost the selection before it can produce edges.
+ * Actions combine by ownership (OR); repeated analog output names sum and clamp.
  *
  * Automatic focus suspension and explicit suspension are independent. Sampling is display-frame
  * work, including while a simulation is paused; this adapter has no simulation clock.
@@ -264,7 +275,10 @@ export function createGamepadInput(options: {
   let held = new Set<string>();
   let axes = zeroAxes();
   const releases = new Set<string>();
+  /** Controllers seen with every bound control at rest since the last reset, by slot. */
+  const rested = new Map<number, GamepadDeviceInfo>();
   let armed = false;
+  let buttonDown = false;
   let suspended = false;
   let disposed = false;
 
@@ -274,6 +288,10 @@ export function createGamepadInput(options: {
     axes = zeroAxes();
     activityAxes = zeroAxes();
     armed = false;
+  };
+  const reset = (): void => {
+    drop();
+    rested.clear();
   };
 
   const focusWindow =
@@ -287,7 +305,7 @@ export function createGamepadInput(options: {
       !focused || focusDocument?.hidden === true || focusDocument?.visibilityState === 'hidden';
     if (next !== focusSuspended) {
       focusSuspended = next;
-      drop();
+      reset();
     }
   };
   const onBlur = (): void => {
@@ -312,6 +330,7 @@ export function createGamepadInput(options: {
     releases.clear();
     return {
       armed,
+      buttonDown,
       held: [...held],
       pressed,
       released,
@@ -327,6 +346,7 @@ export function createGamepadInput(options: {
     const nextHeld = new Set<string>();
     const nextAxes = zeroAxes();
     let neutral = true;
+    let deliberate = false;
     const addAxis = (key: string, value: number): void => {
       nextAxes[key] = (nextAxes[key] ?? 0) + clamp(value);
     };
@@ -335,10 +355,12 @@ export function createGamepadInput(options: {
       if (binding.action !== undefined && value > 0 && value >= (binding.threshold ?? 0.5)) {
         nextHeld.add(binding.action);
         neutral = false;
+        deliberate = true;
       }
       if (binding.axis !== undefined) {
         addAxis(binding.axis, value * (binding.scale ?? 1));
         if (value !== 0) neutral = false;
+        if (value >= DELIBERATE) deliberate = true;
       }
     }
     for (const binding of bindings.sticks ?? []) {
@@ -348,6 +370,7 @@ export function createGamepadInput(options: {
       const zone = binding.deadZone ?? 0.2;
       if (radius <= zone) continue;
       neutral = false;
+      if (radius >= DELIBERATE) deliberate = true;
       const magnitude = (Math.min(radius, 1) - zone) / (1 - zone);
       addAxis(binding.x, (x / radius) * magnitude * (binding.invertX ? -1 : 1));
       addAxis(binding.y, (y / radius) * magnitude * (binding.invertY ? -1 : 1));
@@ -357,18 +380,18 @@ export function createGamepadInput(options: {
       const zone = binding.deadZone ?? 0.2;
       if (Math.abs(value) <= zone) continue;
       neutral = false;
-      addAxis(
-        binding.name,
-        Math.sign(value) * ((Math.abs(value) - zone) / (1 - zone)) * (binding.scale ?? 1),
-      );
+      if (Math.abs(value) >= DELIBERATE) deliberate = true;
+      const magnitude = (Math.abs(value) - zone) / (1 - zone);
+      addAxis(binding.name, Math.sign(value) * magnitude * (binding.scale ?? 1));
     }
     for (const key of axisNames) nextAxes[key] = clamp(nextAxes[key] ?? 0);
-    return { held: nextHeld, axes: nextAxes, neutral };
+    return { device, held: nextHeld, axes: nextAxes, neutral, deliberate };
   };
 
   return {
     bindings,
     sample(): GamepadSample {
+      buttonDown = false;
       if (disposed) return snapshot('disposed');
       syncFocus();
       if (suspended || focusSuspended) return snapshot('suspended');
@@ -380,7 +403,7 @@ export function createGamepadInput(options: {
           devices = navigator.getGamepads();
         }
       } catch (error) {
-        drop();
+        reset();
         selected = null;
         if (
           error !== null &&
@@ -393,33 +416,54 @@ export function createGamepadInput(options: {
         throw error;
       }
       if (devices === undefined) {
-        drop();
+        reset();
         selected = null;
         return snapshot('unsupported');
       }
 
-      let candidate: GamepadDevice | undefined;
+      type Controls = ReturnType<typeof readControls>;
+      let current: Controls | undefined;
+      let lowest: Controls | undefined;
+      let taking: Controls | undefined;
       let rejected: GamepadDevice | undefined;
+      const present = new Set<number>();
       for (const device of devices) {
         if (
           device == null ||
           !device.connected ||
           !Number.isSafeInteger(device.index) ||
-          device.index < 0 ||
-          (pinnedIndex !== undefined && device.index !== pinnedIndex)
+          device.index < 0
         ) {
           continue;
         }
+        buttonDown ||= Array.from(device.buttons ?? []).some(
+          (button) => hardwareValue(button?.value, 0) > GESTURE,
+        );
+        if (pinnedIndex !== undefined && device.index !== pinnedIndex) continue;
         if (device.mapping !== 'standard') {
           if (rejected === undefined || device.index < rejected.index) rejected = device;
-        } else if (selected !== null && sameDevice(selected, device)) {
-          candidate = device;
-          break;
-        } else if (candidate === undefined || device.index < candidate.index) {
-          candidate = device;
+          continue;
         }
+        const controls = readControls(device);
+        present.add(device.index);
+        const known = rested.get(device.index);
+        if (known !== undefined && !sameDevice(known, device)) rested.delete(device.index);
+        if (controls.neutral && !rested.has(device.index)) rested.set(device.index, info(device));
+        if (selected !== null && sameDevice(selected, device)) current = controls;
+        else if (
+          controls.deliberate &&
+          rested.has(device.index) &&
+          (taking === undefined || device.index < taking.device.index)
+        )
+          taking = controls;
+        if (lowest === undefined || device.index < lowest.device.index) lowest = controls;
       }
-      if (candidate === undefined) {
+      for (const slot of rested.keys()) if (!present.has(slot)) rested.delete(slot);
+      // Two presses in the same frame: the controller already in use keeps control.
+      if (armed && current !== undefined && [...current.held].some((action) => !held.has(action)))
+        taking = undefined;
+      const controls = taking ?? current ?? lowest;
+      if (controls === undefined) {
         drop();
         selected = null;
         return snapshot(
@@ -427,11 +471,13 @@ export function createGamepadInput(options: {
           rejected === undefined ? null : rejected,
         );
       }
-      if (selected === null || !sameDevice(selected, candidate)) {
+      if (controls !== current) {
         drop();
-        selected = info(candidate);
+        // Whatever the previous controller still holds must not become a press when it returns.
+        if (current?.neutral === false) rested.delete(current.device.index);
+        selected = info(controls.device);
+        armed = controls === taking;
       }
-      const controls = readControls(candidate);
       if (!armed) {
         armed = controls.neutral;
         return snapshot('ready');
@@ -450,29 +496,29 @@ export function createGamepadInput(options: {
       if (active) {
         activity++;
         activityAxes = { ...controls.axes };
-        lastActiveDevice = info(selected);
+        lastActiveDevice = info(controls.device);
       }
       held = controls.held;
       axes = controls.axes;
       return snapshot('ready', selected, pressed);
     },
     clear(): void {
-      if (!disposed) drop();
+      if (!disposed) reset();
     },
     suspend(): void {
       if (disposed) return;
       suspended = true;
-      drop();
+      reset();
     },
     resume(): void {
       if (disposed) return;
       suspended = false;
-      drop();
+      reset();
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
-      drop();
+      reset();
       selected = null;
       focusWindow?.removeEventListener('blur', onBlur);
       focusWindow?.removeEventListener('focus', onFocus);
