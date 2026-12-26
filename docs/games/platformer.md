@@ -15,7 +15,8 @@
 These controls work in both `npm run play` and the static demo. Press a controller button to
 expose the device to the browser, then release all controls to arm it. Repeat that neutral
 release after reconnecting, refocusing or resuming. The in-game **Controls** panel lists the
-bindings and **Diagnostics** reports controller status. Click **Enable sound** for browser audio.
+bindings and **Diagnostics** reports controller status. Sound starts with your first click on the
+game, key or controller button.
 See [controller setup and lifecycle](../api/gamepad-input.md).
 
 ## Concept and fantasy

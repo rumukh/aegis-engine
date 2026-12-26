@@ -293,6 +293,64 @@ describe('shared browser presentation lifecycle', () => {
     expect(host.stats()).toMatchObject({ status: 'disposed' });
   });
 
+  it('starts sound with a controller button once the browser counts it as a gesture', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const activation = { hasBeenActive: false };
+    vi.stubGlobal('navigator', { userActivation: activation });
+    mocks.load.mockResolvedValue(library());
+    mocks.createAdapter.mockReturnValue({ dispose: vi.fn() });
+    const state = { status: 'locked', muted: false, voices: 0, dropped: 0 };
+    let refuse!: (error: Error) => void;
+    const attempt = new Promise<void>((_resolve, reject) => {
+      refuse = reject;
+    });
+    const unlock = vi.fn(() => attempt);
+    mocks.audio.mockReturnValue({ state: () => state, unlock, dispose: vi.fn() });
+    host = new PresentationHost({
+      canvas: canvas(),
+      mode: 'fps',
+      onCommand: () => undefined,
+      presentation: { manifest: { aegis: 'presentation/1' }, baseUrl: './assets/' },
+    });
+    host.start(() => host?.mounted());
+    await host.ready;
+    const button = (down: boolean): void =>
+      host!.controller({
+        armed: true,
+        buttonDown: down,
+        held: [],
+        pressed: [],
+        released: [],
+        axes: {},
+        device: null,
+        lastActiveDevice: null,
+        activity: 0,
+        status: 'ready',
+      });
+
+    button(true);
+    expect(unlock).not.toHaveBeenCalled();
+    activation.hasBeenActive = true;
+    button(true);
+    expect(unlock).not.toHaveBeenCalled();
+    button(false);
+    button(true);
+    button(true);
+    expect(unlock).toHaveBeenCalledTimes(1);
+    button(false);
+    button(true);
+    expect(unlock).toHaveBeenCalledTimes(2);
+    refuse(new Error('no output device'));
+    await expect(attempt).rejects.toThrow('no output device');
+    await Promise.resolve();
+    expect(reported).toHaveBeenCalledExactlyOnceWith('[aegis:audio]', expect.any(Error));
+
+    state.status = 'ready';
+    button(false);
+    button(true);
+    expect(unlock).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects pending readiness if disposed before a legacy first frame', async () => {
     mocks.createAdapter.mockReturnValue({ dispose: vi.fn() });
     host = new PresentationHost({ canvas: canvas(), mode: 'iso', onCommand: () => undefined });

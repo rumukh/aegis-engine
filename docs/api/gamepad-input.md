@@ -30,6 +30,7 @@ const sample = controller.sample();
 // sample.held / pressed / released: logical action names
 // sample.axes: { MoveX, MoveY, AimX, AimY, Pressure }
 // sample.device / lastActiveDevice / activity / status / armed: prompts and diagnostics
+// sample.buttonDown: start sound, see below
 ```
 
 This is the **browser Gamepad API's standard mapping**, initially targeting Xbox-style
@@ -50,6 +51,26 @@ in use keeps control.
 alternate reader for an embedding or an automated test; real `navigator.getGamepads()` is the
 default. This is a single-controller adapter, not local multiplayer routing. Use one explicitly
 indexed instance per player if needed.
+
+## Start sound with a controller button
+
+Browsers allow sound only after a user gesture. Chromium and current Firefox count a controller
+button as one, but send no event for it, and Chromium notices the press only while the page polls.
+So ask for sound from the loop that samples:
+
+```ts
+if (
+  sample.buttonDown &&
+  audioContext.state === 'suspended' &&
+  navigator.userActivation?.hasBeenActive !== false
+)
+  void audioContext.resume();
+```
+
+`buttonDown` is true while any button of any connected controller is fully down, whether it is
+bound, armed or in the pinned slot. Safari counts the connection of a controller but not its
+buttons, so a click or key is still needed there. The Aegis play pages do all this themselves.
+It is tested with virtual controllers and a gesture granted by the browser, not with a physical one.
 
 ## Binding data
 
@@ -170,8 +191,9 @@ disposed by the collector; its caller retains that ownership.
 Automated coverage uses virtual standard devices with real browser collectors and live/static
 pages, plus public-import graph and unit tests. `test/poc-gamepad.browser.test.ts` also drives
 the shipped PoC catalog, composed plugins, levels and presentation assets in both transports:
-Coyote Gap movement/jump/disconnect, Server Vault cursor orders, Sector Breach movement/jump
-and a right-stick/RT blast-door shot, plus Menu/View pause/restart/resume in each game.
+Coyote Gap movement/jump/disconnect, a second controller taking over and starting sound, Server
+Vault cursor orders, Sector Breach movement/jump and a right-stick/RT blast-door shot, plus
+Menu/View pause/restart/resume in each game.
 Those are controller integration checks, not controller-only full-playthrough proofs.
 The [platformer](../games/platformer.md#browser-controls),
 [iso](../games/iso.md#browser-controls) and [FPS](../games/fps.md#browser-controls) guides list

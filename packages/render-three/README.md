@@ -223,8 +223,10 @@ the fresh event suffix when observing a restart. Delayed control acknowledgement
 an already accepted generation or roll its snapshot backward. Static sessions still start locally
 and need no history request.
 
-Audio bytes preload with assets. A trusted gesture unlocks the shared AudioContext; locked,
-muted, unavailable and error states are explicit. Unlock/unmute never replays old cues.
+Audio bytes preload with assets. The first click on the game, key or
+[controller button](../../docs/api/gamepad-input.md#start-sound-with-a-controller-button) unlocks
+the shared AudioContext; locked, muted, unavailable and error states are explicit. Unlock/unmute
+never replays old cues.
 Pause/restart stop voices and reset cue state without duplicating ambient loops.
 
 | Tier                 | Pixel-ratio ceiling | Transient effects | Audio voices |

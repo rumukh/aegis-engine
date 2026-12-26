@@ -406,7 +406,14 @@ export function createAudio(options: AudioOptions): AudioController {
 
   const unlock = (): Promise<void> => {
     if (disposed) return Promise.reject(new Error('Audio controller is disposed.'));
-    if (pending !== undefined) return pending;
+    if (pending !== undefined) {
+      // The browser may not have accepted the gesture that began this attempt, e.g. Escape.
+      if (context !== undefined && context.state !== 'running')
+        void context.resume().catch(() => {
+          /* The pending attempt reports it. */
+        });
+      return pending;
+    }
     const token = ++attempt;
     const start = async (): Promise<void> => {
       try {

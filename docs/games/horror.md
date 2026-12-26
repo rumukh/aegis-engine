@@ -31,9 +31,9 @@ The static exporter includes the same game at `play/horror/`, using the same sce
 | P / R               | Menu / View         | Pause / restart from the docking airlock      |
 
 Controller input uses the shared neutral-arm contract: release controls after connection,
-refocus, pause/resume or restart. Browser audio still requires a user gesture. Every necessary
-clue, objective, selected option and denial is readable without audio. Previously read evidence
-can be inspected again without duplicating mission rewards.
+refocus, pause/resume or restart. Sound starts with your first click on the game, key or
+controller button. Every necessary clue, objective, selected option and denial is readable without
+audio. Previously read evidence can be inspected again without duplicating mission rewards.
 
 The browser proof samples a virtual standard controller at `navigator.getGamepads`, not a
 private gameplay injection hook. It exercises both sticks, crouch, sprint, flashlight, X selector

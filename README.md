@@ -143,7 +143,8 @@ On a standard-mapped controller, **Menu** pauses/resumes and **View** restarts.
 Open a game, press a controller button so the browser exposes it, then release all controls to
 arm input. Refocusing, reconnecting and resuming likewise require neutral controls. The
 **Controls** panel lists bindings; **Diagnostics** reports connection and rearm status.
-Browser audio still requires a click or key gesture; use **Enable sound**.
+Sound starts with the first click on the game, key or controller button, because browsers do not
+allow it earlier. Safari does not count the controller button; use **Enable sound** there.
 
 Controller support is shared by `npm run play` and the static demos, with no separate gamepad
 build or configuration. Automated controller coverage drives all four games with

@@ -71,6 +71,7 @@ function makeHost() {
     connection: vi.fn(),
     fail: vi.fn(),
     captureInput: vi.fn(),
+    controller: vi.fn(),
     inputStatus: vi.fn(),
     dispose: vi.fn(),
     mounted: ready,

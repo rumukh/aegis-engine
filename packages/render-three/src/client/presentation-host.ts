@@ -5,6 +5,7 @@ import { createRenderAdapter } from '../adapters/index.js';
 import type { RenderAdapter } from '../adapter.js';
 import type { GraphicsLoader } from '../graphics.js';
 import type { EventLine } from '../protocol.js';
+import type { GamepadSample } from '../gamepad.js';
 import { loadPresentationAssets } from '../presentation/assets.js';
 import type { PresentationAssets } from '../presentation/assets.js';
 import { QUALITY } from '../presentation/schema.js';
@@ -21,6 +22,7 @@ import type { SessionCommand } from './input.js';
 import type { InputCaptureState } from './input.js';
 import type { FrameInputStatus } from '../frame-clients.js';
 import { createInputFeedback } from './input-feedback.js';
+import { gamepadStatus } from './gamepad-cursor.js';
 import { createLossEnding } from './loss-ending.js';
 import type { LossEnding } from './loss-ending.js';
 import { EndingScene } from '../presentation/ending-scene.js';
@@ -43,6 +45,7 @@ export interface PresentationHostOptions {
 /** Shared browser-only lifecycle; neither transport gives this host the simulation's world. */
 export class PresentationHost {
   readonly #inputFeedback = createInputFeedback();
+  readonly #showController = gamepadStatus();
   readonly renderer: WebGLRenderer;
   readonly hud: Hud;
   readonly ready: Promise<void>;
@@ -54,6 +57,8 @@ export class PresentationHost {
   #graphics: GraphicsAdapter | undefined;
   #assets: PresentationAssets | undefined;
   #audio: AudioController | undefined;
+  #audioStart: Promise<void> | undefined;
+  #buttonDown = false;
   #pipeline: CinematicPipeline | undefined;
   #ending: LossEnding | undefined;
   #winEnding: WinEnding | undefined;
@@ -343,8 +348,7 @@ export class PresentationHost {
         this.#needsDraw = true;
       });
     const unlock = (event: Event): void => {
-      if (!event.isTrusted || this.#audio?.state().status !== 'locked') return;
-      void this.#audio.unlock().catch((error: unknown) => this.audioFailure(error));
+      if (event.isTrusted && this.#audio?.state().status === 'locked') this.#startAudio();
     };
     this.#listen(this.#options.canvas, 'pointerdown', unlock);
     this.#listen(globalThis, 'keydown', unlock);
@@ -358,11 +362,18 @@ export class PresentationHost {
     );
   }
 
+  #startAudio(): void {
+    const attempt = this.#audio?.unlock();
+    // A second gesture joins a pending attempt. Report its failure once.
+    if (attempt === undefined || attempt === this.#audioStart) return;
+    this.#audioStart = attempt;
+    void attempt.catch((error: unknown) => this.audioFailure(error));
+  }
+
   #toggleMute(): void {
     if (this.#audio === undefined) return;
-    if (['locked', 'error'].includes(this.#audio.state().status)) {
-      void this.#audio.unlock().catch((error: unknown) => this.audioFailure(error));
-    } else this.#audio.setMuted(!this.#audio.state().muted);
+    if (['locked', 'error'].includes(this.#audio.state().status)) this.#startAudio();
+    else this.#audio.setMuted(!this.#audio.state().muted);
   }
 
   #audioPaused(): boolean {
@@ -422,6 +433,20 @@ export class PresentationHost {
 
   captureInput(state: InputCaptureState): void {
     this.#inputFeedback.capture(state);
+  }
+  /** Every polled controller sample, also while paused. */
+  controller(sample: GamepadSample): void {
+    this.#showController(sample);
+    const pressed = sample.buttonDown && !this.#buttonDown;
+    this.#buttonDown = sample.buttonDown;
+    // Polling is what makes the browser count the press as a gesture; it sends no event for it.
+    // Where it does not count (Safari), asking for sound would only fail.
+    if (
+      pressed &&
+      this.#audio?.state().status === 'locked' &&
+      globalThis.navigator?.userActivation?.hasBeenActive !== false
+    )
+      this.#startAudio();
   }
   inputStatus(state: FrameInputStatus): void {
     this.#inputFeedback.transport(state);

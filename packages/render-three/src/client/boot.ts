@@ -21,7 +21,7 @@ import { frameSnapshot } from '../frame-resources.js';
 import type { FrameResourceBase } from '../frame-resources.js';
 import { createInputCollector } from '../input.js';
 import type { SessionCommand } from './input.js';
-import { gamepadCursor, gamepadStatus } from './gamepad-cursor.js';
+import { gamepadCursor } from './gamepad-cursor.js';
 import { PresentationHost } from './presentation-host.js';
 
 /**
@@ -431,7 +431,7 @@ export function boot(config: BootConfig): void {
     },
     onCaptureState: (state) => host.captureInput(state),
     onGamepadPointer: gamepadCursor(canvas),
-    onGamepadSample: gamepadStatus(),
+    onGamepadSample: (sample) => host.controller(sample),
   });
 
   const applySnapshot = (snapshot: WorldSnapshot, incremental: boolean): void => {

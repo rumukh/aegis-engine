@@ -46,7 +46,7 @@ import type { LiveSession } from '../session.js';
 import type { EventLine } from '../protocol.js';
 import { createInputCollector } from '../input.js';
 import type { SessionCommand } from './input.js';
-import { gamepadCursor, gamepadStatus } from './gamepad-cursor.js';
+import { gamepadCursor } from './gamepad-cursor.js';
 import type { ResolvedPresentation } from '../presentation/schema.js';
 import { PresentationHost } from './presentation-host.js';
 
@@ -240,7 +240,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     onCommand: sendCommand,
     onCaptureState: (state) => host.captureInput(state),
     onGamepadPointer: gamepadCursor(canvas),
-    onGamepadSample: gamepadStatus(),
+    onGamepadSample: (sample) => host.controller(sample),
   });
 
   const applySnapshot = (snapshot: WorldSnapshot): void => {

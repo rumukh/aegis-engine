@@ -426,6 +426,26 @@ describe('audio failures and asynchronous disposal', () => {
     expect(context.resume).toHaveBeenCalledTimes(2);
   });
 
+  it('lets the next gesture start sound after one the browser did not accept', async () => {
+    const { controller, context } = setup(AMBIENT);
+    let accept!: () => void;
+    // The browser keeps a refused resume pending until a later call is allowed.
+    context.resume.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    const refused = controller.unlock();
+    expect(controller.state().status).toBe('locked');
+    expect(controller.unlock()).toBe(refused);
+    expect(context.state).toBe('running');
+    accept();
+    await refused;
+    expect(context.resume).toHaveBeenCalledTimes(2);
+    expect(controller.state()).toMatchObject({ status: 'ready', voices: 1 });
+  });
+
   it('stops interrupted audio and requires unlock rather than resuming from a frame or unmute', async () => {
     const { controller, context } = setup(AMBIENT);
     await controller.unlock();

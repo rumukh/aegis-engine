@@ -285,12 +285,22 @@ describe('standard controllers in the three shipped demos', () => {
           const stopped = await evaluate<number>(cdp, x);
           await advance(cdp);
           expect(await evaluate<number>(cdp, x)).toBeCloseTo(stopped, 6);
+          // Somebody picks up a second controller; the first is back and stays connected.
           await setPad(cdp);
+          await setPad(cdp, [0, 0, 0, 0], [], true, 1);
           await settle(cdp);
-          await setPad(cdp, [0, 0, 0, 0], [14]);
+          await setPad(cdp, [0, 0, 0, 0], [14], true, 1);
           await until<number>(cdp, x, (value) => value < stopped - 0.3, CHANGE_MS);
-          await setPad(cdp);
+          await setPad(cdp, [0, 0, 0, 0], [], true, 1);
           await settle(cdp);
+
+          // The browser cannot see presses of a virtual controller. For a real one it counts the
+          // press as a gesture by itself; without that, sound must not be asked for.
+          const sound = 'globalThis.aegis.presentation().audio.status';
+          expect(await evaluate<string>(cdp, sound)).toBe('locked');
+          await cdp.send('Runtime.evaluate', { expression: 'null', userGesture: true });
+          await press(cdp, 0);
+          await until<string>(cdp, sound, (status) => status === 'ready', CHANGE_MS);
           expect(await eventTypes(cdp, transport, 'platformer')).not.toContain('player.died');
           await sessionControls(cdp, transport, 'platformer');
           expect(await evaluate<number>(cdp, x)).toBe(2.5);

@@ -406,7 +406,8 @@ author source loudness and mix gains deliberately.
 `caption: { text, speaker?, durationTicks? }` emits readable metadata even while sound is locked
 or muted. Default caption duration is 240 ticks. Caption-only cues may omit `asset`. Event
 sequence/cooldown checks still apply; unlock, unmute, resume and generation reset never replay
-an old cue backlog. A trusted gesture is required to create/resume Web Audio. Pause/mute/dispose
+an old cue backlog. Web Audio starts with the first click on the game, key or
+[controller button](gamepad-input.md#start-sound-with-a-controller-button). Pause/mute/dispose
 release active sources; audible layer transitions use gain fades.
 
 ## Preview and acceptance scope
