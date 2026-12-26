@@ -74,11 +74,12 @@ function makeHost() {
     controller: vi.fn(),
     inputStatus: vi.fn(),
     dispose: vi.fn(),
-    mounted: ready,
     stats: () => ({}),
     render: () => {
       chronology.push('render');
       renderWork();
+      ready();
+      return true;
     },
   };
 }
@@ -160,8 +161,8 @@ async function start(
     accepted: false,
     reason: 'generation',
   });
-  await debug().ready;
   await display();
+  await debug().ready;
   await acknowledge();
   chronology.length = 0;
 }

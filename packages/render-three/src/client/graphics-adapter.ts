@@ -180,12 +180,17 @@ export class GraphicsAdapter implements RenderAdapter {
     return this.base?.presentation;
   }
 
+  /** The game's own hook draws; otherwise the engine draws the game's scene. */
+  get drawsItself(): boolean {
+    return this.graphics.render !== undefined;
+  }
+
   stats(): object {
     return {
       base: this.base === undefined ? 'custom' : 'mode',
       scene: this.scene.name,
       camera: this.camera.type,
-      draw: this.graphics.render === undefined ? 'engine' : 'game',
+      draw: this.drawsItself ? 'game' : 'engine',
     };
   }
 
@@ -238,6 +243,11 @@ export class GraphicsAdapter implements RenderAdapter {
       }),
     );
     this.#history = undefined;
+  }
+
+  /** The frame stayed behind the loading cover, so no time passes until the next one. */
+  hold(): void {
+    this.#lastFrame = undefined;
   }
 
   render(drawDefault: () => void): void {

@@ -208,6 +208,7 @@ export function boot(config: BootConfig): void {
     ...(config.presentation === undefined ? {} : { presentation: config.presentation }),
     ...(config.loadGraphics === undefined ? {} : { loadGraphics: config.loadGraphics }),
     ...(config.tickRate === undefined ? {} : { tickRate: config.tickRate }),
+    ...(config.prepareShaders === undefined ? {} : { prepareShaders: config.prepareShaders }),
     onCommand: sendCommand,
     onGameplayBlocked: (blocked) => {
       presentationInputReset = true;
@@ -552,10 +553,7 @@ export function boot(config: BootConfig): void {
       );
       recoverEvents = false;
     }
-    if (!withHistory || hydratedGeneration === generation) {
-      host.mounted();
-      host.connection();
-    }
+    if (!withHistory || hydratedGeneration === generation) host.connection();
     return true;
   };
 
@@ -757,7 +755,8 @@ export function boot(config: BootConfig): void {
     }
     const t2 = performance.now();
     try {
-      host.render();
+      // Still behind the loading cover: ask for no further ticks until there is a picture.
+      if (!host.render()) return;
       renderedGeneration = generation;
       renderedSnapshot = timings.snapshots;
     } catch (error) {

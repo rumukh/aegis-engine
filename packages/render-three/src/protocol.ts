@@ -153,6 +153,8 @@ export interface BootConfig {
   bindings?: ModeBindings;
   /** Fixed ticks per second. Defaults to `60`. */
   tickRate?: number;
+  /** Build all shaders behind the loading cover. Default true; false shows what that saves. */
+  prepareShaders?: boolean;
   /** Local asset URLs and manifest only; never the host's filesystem directory. */
   presentation?: ResolvedPresentation;
   /** Supplied by the page entry, never serialized in a frame. */

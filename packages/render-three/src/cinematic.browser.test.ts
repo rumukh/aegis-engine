@@ -1,8 +1,10 @@
 import {
   copyFileSync,
+  cpSync,
   createReadStream,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -14,7 +16,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Health } from '@aegis/content';
-import { cinematicPlugin } from '../test/fixtures/fps-fixtures.js';
+import { cinematicPlugin, powerPlugin } from '../test/fixtures/fps-fixtures.js';
 import { findRepoRoot } from './catalog.js';
 import { BINDINGS } from './bindings.js';
 import {
@@ -191,6 +193,61 @@ beforeAll(async () => {
     bindings: BINDINGS.fps,
     presentation,
   };
+  // Everything but the floor is dark or hidden until the power comes on.
+  const powered = { entity: 'player', component: 'Health', field: 'current', equals: 50 };
+  const box = { kind: 'primitive', shape: 'box' } as const;
+  const power: PresentationManifest = {
+    aegis: 'presentation/1',
+    assets: [
+      ...manifest.assets!,
+      {
+        id: 'relief',
+        kind: 'texture',
+        src: 'surface.png',
+        colorSpace: 'linear',
+        provenance: rig.provenance,
+      },
+    ],
+    quality: 'low',
+    pipeline: { ...manifest.pipeline!, stableSpotLights: true },
+    environment: {
+      ambient: { color: '#a6b7d0', intensity: 0.4 },
+      spots: [{ ...manifest.environment!.spots![0]!, enabledWhen: powered }],
+    },
+    materials: [
+      { id: 'graphite', shading: 'standard', color: '#435364' },
+      { id: 'embossed', shading: 'standard', color: '#9a9d98', normalMap: 'relief' },
+    ],
+    legacy: { level: false, triggers: false },
+    objects: [
+      {
+        id: 'floor',
+        visual: { ...box, material: 'graphite' },
+        pose: { position: [0, -0.2, 7], scale: [8, 0.4, 14] },
+      },
+      {
+        id: 'panel',
+        visual: { ...box, material: 'embossed' },
+        pose: { position: [0, 1, 6] },
+        visibleWhen: powered,
+      },
+      {
+        id: 'handheld',
+        anchor: 'camera',
+        visual: { kind: 'model', mesh: 'rig' },
+        pose: { position: [0.48, -0.45, -0.7], scale: [0.12, 0.12, 0.12] },
+        visibleWhen: powered,
+      },
+    ],
+    effects: [
+      {
+        event: 'fixture.powered',
+        kind: 'burst',
+        target: { object: 'panel' },
+        durationTicks: 600,
+      },
+    ],
+  };
   dev = await startDevServer({ games: [game], port: 0 });
   const initial = await fetch(`${dev.url}/api/cinematic/state`);
   expect(initial.ok).toBe(true);
@@ -205,6 +262,15 @@ beforeAll(async () => {
         pluginModule: '@aegis/cinematic-fixture',
         pluginExport: 'cinematicPlugin',
       },
+      {
+        ...game,
+        id: 'power',
+        plugin: powerPlugin,
+        presentation: { ...presentation, manifest: power },
+        sceneText: JSON.stringify(scene),
+        pluginModule: '@aegis/cinematic-fixture',
+        pluginExport: 'powerPlugin',
+      },
     ],
     modules: [
       {
@@ -217,6 +283,13 @@ beforeAll(async () => {
     repoRoot: findRepoRoot(),
     outDir,
   });
+  // The same game without the preparation, to show that the check would notice its absence.
+  const unprepared = join(outDir, 'play', 'power-unprepared');
+  cpSync(join(outDir, 'play', 'power'), unprepared, { recursive: true });
+  const boot = readFileSync(join(unprepared, 'boot.js'), 'utf8');
+  const control = boot.replace('bootStatic({', 'bootStatic({ prepareShaders: false,');
+  if (control === boot) throw new Error('The exported boot call has changed.');
+  writeFileSync(join(unprepared, 'boot.js'), control);
   server = createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://local').pathname);
     const target = resolve(outDir, `.${pathname}${pathname.endsWith('/') ? 'index.html' : ''}`);
@@ -302,6 +375,29 @@ describe('cinematic browser parity', () => {
       CdpDisconnectedError,
     );
   });
+  it('builds every shader before the first picture, also for what is still dark or hidden', async () => {
+    const play = async (id: string) => {
+      const cdp = await openPage(browser.port, `${staticUrl}/play/${id}/`, VIEWPORT);
+      try {
+        await until(cdp, ready, (value) => value === true, 90_000);
+        const shaders = 'aegis.presentation().shaders';
+        const start = await evaluate<{ programs: number; late: string[] }>(cdp, shaders);
+        const lit = `aegis.adapter.scene.getObjectByName('presentation:spot:flashlight').shadow.map !== null`;
+        await until(cdp, `aegis.tick() > 12 && ${lit}`, (value) => value === true, 30_000);
+        await waitForPaint(cdp);
+        expect(cdp.diagnostics).toEqual([]);
+        return { start, end: await evaluate<typeof start>(cdp, shaders) };
+      } finally {
+        cdp.close();
+      }
+    };
+    const prepared = await play('power');
+    expect(prepared.end).toEqual(prepared.start);
+    expect(prepared.end.late).toEqual([]);
+    const control = await play('power-unprepared');
+    expect(control.end.late).toContain('embossed');
+    expect(control.end.programs).toBeLessThanOrEqual(prepared.end.programs);
+  }, 180_000);
   for (const kind of ['dev', 'static'] as const)
     it(`${kind} renders actual shadow maps, postprocessing, foreground and HRTF audio`, async () => {
       const cdp = await openPage(

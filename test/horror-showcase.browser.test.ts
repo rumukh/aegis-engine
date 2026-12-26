@@ -56,6 +56,7 @@ const MEASURE_PURSUIT = process.env['AEGIS_HORROR_MEASURE_PURSUIT'] === '1';
 // Explicit measurement control only; the shipped composition always selects the new package.
 const LEGACY_RESPONDER = process.env['AEGIS_HORROR_LEGACY_RESPONDER'] === '1';
 const VIEWPORT = HARDWARE ? { width: 2560, height: 1440 } : { width: 960, height: 540 };
+const SHADERS = 'globalThis.aegis.presentation().shaders';
 const ARTIFACTS = process.env['AEGIS_HORROR_ARTIFACTS'];
 const INPUT_TRACE =
   process.env['AEGIS_HORROR_INPUT_TRACE'] ??
@@ -580,6 +581,7 @@ describe('NULL MERIDIAN real browser mission', () => {
           }),
         );
         await until(page, 'globalThis.aegis?.presentation().status', (value) => value === 'ready');
+        const shaders = await evaluate(page, SHADERS);
         if (INPUT_TRACE !== undefined) await traceHorrorPage(page);
         await control(page, transport, 'pause');
         await control(page, transport, 'restart');
@@ -799,6 +801,9 @@ describe('NULL MERIDIAN real browser mission', () => {
             "globalThis.aegis.world.query({has:['Health']}).one().get('Health').current",
           ),
         ).toBe(100);
+        // Flashlight, power-on, the responder and the ending all had their shaders from the start.
+        expect(shaders).toMatchObject({ programs: expect.any(Number), late: [] });
+        expect(await evaluate(page, SHADERS)).toEqual(shaders);
       } catch (error) {
         failed = true;
         await diagnoseFailure(page, transport, 'win route', error);
@@ -834,6 +839,7 @@ describe('NULL MERIDIAN real browser mission', () => {
           }),
         );
         await until(page, 'globalThis.aegis?.presentation().status', (value) => value === 'ready');
+        const shaders = await evaluate(page, SHADERS);
         if (INPUT_TRACE !== undefined) await traceHorrorPage(page);
         await control(page, transport, 'pause');
         await control(page, transport, 'restart');
@@ -1048,6 +1054,8 @@ describe('NULL MERIDIAN real browser mission', () => {
             "document.getElementById('action-pause').getAttribute('aria-pressed')",
           ),
         ).toBe('true');
+        expect(shaders).toMatchObject({ programs: expect.any(Number), late: [] });
+        expect(await evaluate(page, SHADERS)).toEqual(shaders);
       } catch (error) {
         failed = true;
         await diagnoseFailure(page, transport, 'caught route', error);

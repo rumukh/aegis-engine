@@ -1,17 +1,23 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AnimationClip,
+  Group,
+  Mesh,
   MeshStandardMaterial,
   NumberKeyframeTrack,
+  PointLight,
   SpotLight,
   Vector3,
+  WebGLRenderTarget,
 } from 'three';
+import type { Object3D } from 'three';
 import { createSchedule, createSimulation, defineComponent, Transform } from '@aegis/core';
 import { fpsPlugin } from '@aegis/mode-fps';
 import { createRenderAdapter } from '../adapters/index.js';
 import { FPS_SCENE } from '../testing/scenes.js';
 import { buildTestWorld } from '../testing/world.js';
 import { cinematicSize } from './pipeline.js';
+import { reveal } from './reveal.js';
 import { readDataPath } from './state.js';
 import { validatePresentation } from './validate.js';
 import { validatePresentationWorld } from './world.js';
@@ -170,6 +176,94 @@ describe('opt-in cinematic presentation', () => {
     expect(slots()).toBe(light);
     expect(light.intensity).toBe(0);
     expect(light.shadow).toMatchObject({ autoUpdate: false, needsUpdate: false });
+  });
+
+  it('rehearses what is hidden, dark or still to come, and leaves no trace of it', async () => {
+    const spec = manifest();
+    spec.pipeline!.stableSpotLights = true;
+    spec.objects = [
+      ...spec.objects!,
+      {
+        id: 'handheld',
+        anchor: 'camera',
+        visual: { kind: 'primitive', shape: 'box' },
+        visibleWhen: { ...when },
+      },
+    ];
+    // No entity plays this role yet.
+    spec.entities = [{ target: { role: 'dead' }, visual: { kind: 'model', mesh: 'rig' } }];
+    spec.effects = [
+      { event: 'signal', kind: 'burst', target: { object: 'handheld' }, durationTicks: 10 },
+    ];
+    const assets = own(await runtimeAssets(spec));
+    const world = buildTestWorld(FPS_SCENE, fpsPlugin);
+    world.add(entityNamed(world, 'player'), Status, { enabled: false });
+    const adapter = own(createRenderAdapter('fps', { presentation: { manifest: spec, assets } }));
+    adapter.mount(world);
+    const runtime = adapter.presentation!;
+    const { shadow } = adapter.scene.getObjectByName('presentation:spot:flashlight') as SpotLight;
+    const graph = () => {
+      const nodes: string[] = [];
+      for (const scene of [adapter.scene, adapter.foreground!.scene])
+        scene.traverse(({ uuid, visible, frustumCulled }) =>
+          nodes.push(`${uuid} ${visible} ${frustumCulled}`),
+        );
+      return nodes;
+    };
+    /** What a draw would show: the object or effect each mesh belongs to. */
+    const drawn = (scene: Object3D) => {
+      const owners = new Set<string>();
+      scene.traverseVisible((node) => {
+        if (!(node instanceof Mesh)) return;
+        let owner: Object3D = node;
+        while (!/^(object|effect|presentation:entities)/.test(owner.name) && owner.parent)
+          owner = owner.parent;
+        owners.add(owner.name || node.type);
+      });
+      return [...owners].sort();
+    };
+    const before = graph();
+    const { runtimeMaterials: _created, ...resources } = runtime.stats().resources;
+    expect(drawn(adapter.foreground!.scene)).toEqual([]);
+
+    runtime.rehearse(() => {
+      expect(drawn(adapter.scene)).toEqual(
+        expect.arrayContaining(['object:powered', 'presentation:entities']),
+      );
+      expect(drawn(adapter.foreground!.scene)).toEqual(['foreground', 'object:handheld']);
+      // The only shadow light is dark. It gets a shadow pass all the same.
+      expect(shadow.autoUpdate).toBe(true);
+      shadow.map = new WebGLRenderTarget(1, 1);
+    });
+    expect(graph()).toEqual(before);
+    expect([shadow.autoUpdate, shadow.needsUpdate, shadow.map]).toEqual([false, false, null]);
+    expect(runtime.stats().resources).toMatchObject(resources);
+
+    expect(() =>
+      runtime.rehearse(() => {
+        throw new Error('context lost');
+      }),
+    ).toThrow('context lost');
+    expect(graph()).toEqual(before);
+  });
+
+  it('adds no light by revealing the group it is in', () => {
+    const root = new Group();
+    const lamp = new Group();
+    lamp.visible = false;
+    lamp.add(new PointLight(), new Mesh());
+    root.add(lamp);
+    const seen = (): string[] => {
+      const types: string[] = [];
+      root.traverseVisible((node) => types.push(node.type));
+      return types;
+    };
+    const restore = reveal(root);
+    expect(seen()).toEqual(['Group', 'Group', 'Mesh']);
+    restore();
+    expect(seen()).toEqual(['Group']);
+    lamp.visible = true;
+    expect(seen()).toEqual(['Group', 'Group', 'PointLight', 'Mesh']);
   });
 
   it('supports independent PBR texture maps through the shared material loader', async () => {

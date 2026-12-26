@@ -30,6 +30,7 @@ vi.mock('../presentation/pipeline.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../presentation/pipeline.js')>()),
   CinematicPipeline: class {
     render = cinematic.render;
+    rehearse(): void {}
     resize(): void {}
     setQuality(): void {}
     stats(): object {
@@ -48,6 +49,7 @@ vi.mock('three', async (importOriginal) => ({
     setPixelRatio(): void {}
     forceContextLoss(): void {}
     setSize(): void {}
+    compile(): void {}
     render(): void {}
     dispose(): void {}
   },
@@ -382,6 +384,87 @@ describe('game-owned graphics', () => {
     },
   );
 
+  /** Its one shader takes as long to build, and its picture as long to draw, as the test wants. */
+  function slowGraphics() {
+    const driver = { built: false, drawn: false };
+    const frame = vi.fn<(frame: GraphicsFrame) => void>();
+    const loadGraphics: GraphicsLoader = async () => ({
+      default: ({ renderer }) => {
+        const gl = {
+          SYNC_STATUS: 1,
+          UNSIGNALED: 2,
+          fenceSync: () => ({}),
+          flush: () => {},
+          getSyncParameter: () => (driver.drawn ? 3 : 2),
+          deleteSync: () => {},
+        };
+        Object.assign(renderer, {
+          getContext: () => gl,
+          compile: () =>
+            Object.assign(renderer.info, {
+              programs: [{ id: 0, name: 'slow', isReady: () => driver.built }],
+            }),
+        });
+        return { view: { scene: new Scene(), camera: new PerspectiveCamera() }, frame };
+      },
+    });
+    return { driver, frame, loadGraphics };
+  }
+
+  it('asks for no tick and lets no display time pass until the first picture can be shown', async () => {
+    const { driver, frame, loadGraphics } = slowGraphics();
+    await launch(undefined, loadGraphics);
+    await display();
+    await answer(takeRequest('frame'), response(5, 0));
+    await display();
+    expect(elements.get('loading-message')?.textContent).toBe('Preparing graphics 0/1');
+    driver.built = true;
+    await display();
+    await display();
+    expect(debug().presentation()).toMatchObject({ status: 'loading' });
+    expect(requests).toHaveLength(0);
+    driver.drawn = true;
+    await display();
+    await debug().ready;
+    expect(requests).toHaveLength(1);
+    expect(frame.mock.calls.map(([{ tick, deltaSeconds }]) => [tick, deltaSeconds])).toEqual([
+      [5, 0],
+      [5, 0],
+      [5, 0],
+      [5, 0],
+    ]);
+  });
+
+  it('starts a static game at the moment its first picture is shown', async () => {
+    let now = 0;
+    const { driver, loadGraphics } = slowGraphics();
+    const game = bootStatic({
+      scene: PLATFORMER_SCENE,
+      plugin: platformerPlugin,
+      tickRate: 32,
+      gameId: 'slow',
+      mode: 'platformer',
+      clock: () => now,
+      loadGraphics,
+    });
+    const wait = async (seconds: number): Promise<void> => {
+      now += seconds;
+      await display();
+    };
+    await settle();
+    await wait(0);
+    driver.built = true;
+    await wait(1);
+    await wait(1);
+    expect(game.tick()).toBe(0);
+    driver.drawn = true;
+    await wait(1);
+    await game.ready;
+    expect(game.tick()).toBe(0);
+    await wait(2 / 32);
+    expect(game.tick()).toBe(2);
+  });
+
   it('only exposes mirror reads and never lets presentation edits change static gameplay or events', async () => {
     let now = 0;
     const events: EventLine[] = [];
@@ -438,6 +521,8 @@ async function start(
   const request = takeRequest('frame');
   expect(JSON.parse(request.body!).presentationGeneration).toBe(presentation ? null : undefined);
   await answer(request, initial);
+  // The first picture. What it queues collects input with the next display.
+  await display(false);
   await debug().ready;
 }
 
@@ -661,13 +746,12 @@ describe('dev-client controller polling', () => {
   );
 
   it('draws a cold cinematic generation before arming another HTTP deadline', async () => {
+    cinematic.render.mockImplementation(() => expect(requests).toHaveLength(0));
     await start(true, response(0, 0), {
       ...manifest,
       quality: 'high',
       pipeline: { toneMapping: 'aces' },
     });
-    cinematic.render.mockImplementation(() => expect(requests).toHaveLength(0));
-    await display();
     expect(cinematic.render).toHaveBeenCalledOnce();
     cinematic.render.mockImplementation(() => undefined);
     await display();
@@ -687,6 +771,7 @@ describe('dev-client controller polling', () => {
       ...manifest,
       pipeline: { toneMapping: 'aces' },
     });
+    cinematic.render.mockClear();
     await display();
     const pending = takeRequest('frame');
     pad.buttons[0]!.value = 1;
@@ -786,6 +871,7 @@ describe('live resource frames', () => {
   async function keyframe(tick: number) {
     const { request, full } = await pendingFrame(null, tick);
     await answer(request, { ...full, resourceVersion: 'base' });
+    await display(false);
     await debug().ready;
   }
 
@@ -1151,6 +1237,8 @@ describe('dev-client synchronization', () => {
       }
       await display();
       await answer(takeRequest('frame'), response(0, 0));
+      expect(ready).not.toHaveBeenCalled();
+      await display();
       await debug().ready;
       expect(ready).toHaveBeenCalledTimes(1);
       expect(debug().tick()).toBe(0);

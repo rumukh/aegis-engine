@@ -30,6 +30,8 @@ import { createWinEnding } from './win-ending.js';
 import type { WinEnding } from './win-ending.js';
 import { WorldDisplay } from './world-display.js';
 import { GraphicsAdapter } from './graphics-adapter.js';
+import { ShaderPreparation } from './shader-preparation.js';
+import { reveal } from '../presentation/reveal.js';
 
 export interface PresentationHostOptions {
   canvas: HTMLCanvasElement;
@@ -38,6 +40,8 @@ export interface PresentationHostOptions {
   loadGraphics?: GraphicsLoader;
   objective?: string;
   tickRate?: number;
+  /** Build all shaders before the first picture. Default true. */
+  prepareShaders?: boolean;
   onCommand(command: SessionCommand): void;
   onGameplayBlocked?(blocked: boolean): void;
 }
@@ -60,6 +64,7 @@ export class PresentationHost {
   #audioStart: Promise<void> | undefined;
   #buttonDown = false;
   #pipeline: CinematicPipeline | undefined;
+  #shaders!: ShaderPreparation;
   #ending: LossEnding | undefined;
   #winEnding: WinEnding | undefined;
   readonly #displays: WorldDisplay[] = [];
@@ -117,6 +122,9 @@ export class PresentationHost {
     this.hud.setLoading('loading', 'Preparing presentation');
     try {
       this.renderer = new WebGLRenderer({ canvas: options.canvas, antialias: true });
+      this.#shaders = new ShaderPreparation(this.renderer, (built, total) =>
+        this.hud.setLoading('loading', `Preparing graphics ${built}/${total}`),
+      );
       this.#applyQuality();
     } catch (error) {
       this.hud.setLoading(
@@ -412,23 +420,62 @@ export class PresentationHost {
     );
   }
 
-  render(): void {
+  /**
+   * Draw the current state. False while the loading cover is still up, because the shaders of the
+   * first picture are being built: the game must not go on without its player.
+   */
+  render(): boolean {
     this.#audio?.setPaused(this.#audioPaused());
     this.#winEnding?.advance(performance.now(), this.#paused);
     this.#audio?.setPaused(this.#audioPaused());
     const view = this.#winEnding?.state().active ? this.#winEnding.view : this.adapter;
-    if (view !== this.adapter) {
-      view.scene.environment = this.adapter.scene.environment;
-      view.scene.environmentIntensity = this.adapter.scene.environmentIntensity;
-    }
+    if (view !== this.adapter) this.#lightEnding();
     const draw = (): void => {
       if (this.#pipeline === undefined) renderAdapter(this.renderer, view);
       else this.#pipeline.render(view);
     };
-    if (this.#graphics !== undefined && view === this.adapter) this.#graphics.render(draw);
-    else draw();
+    const frame = (): void => {
+      if (this.#graphics !== undefined && view === this.adapter) this.#graphics.render(draw);
+      else draw();
+    };
+    if (this.#mounted || this.#options.prepareShaders === false) frame();
+    else {
+      const rehearse = { draw: () => this.#rehearse(), hidden: this.#graphics !== undefined };
+      if (!this.#shaders.draw(frame, this.#graphics?.drawsItself ? undefined : rehearse)) {
+        this.#graphics?.hold();
+        return false;
+      }
+    }
     this.#needsDraw = false;
-    if (this.#graphics !== undefined) this.mounted();
+    this.mounted();
+    return true;
+  }
+
+  #lightEnding(): void {
+    const ending = this.#winEnding?.view.scene;
+    if (ending === undefined) return;
+    ending.environment = this.adapter.scene.environment;
+    ending.environmentIntensity = this.adapter.scene.environmentIntensity;
+  }
+
+  #rehearse(): void {
+    const draw = (view: Pick<RenderAdapter, 'scene' | 'camera' | 'foreground'>): void => {
+      if (this.#pipeline === undefined) renderAdapter(this.renderer, view);
+      else this.#pipeline.rehearse(view);
+    };
+    const ending = this.#winEnding?.view;
+    if (ending !== undefined) {
+      this.#lightEnding();
+      const restore = reveal(ending.scene);
+      try {
+        draw(ending);
+      } finally {
+        restore();
+      }
+    }
+    const runtime = this.adapter.presentation;
+    if (runtime === undefined) draw(this.adapter);
+    else runtime.rehearse(() => draw(this.adapter));
   }
 
   captureInput(state: InputCaptureState): void {
@@ -542,10 +589,11 @@ export class PresentationHost {
     this.#audio?.consume(events, this.#generation, tick);
   }
 
+  /** The first picture is drawn. */
   mounted(): void {
-    // A game program can fail on its first frame even after the mirror mounted.
-    if (this.#mounted || (this.#graphics !== undefined && this.#needsDraw)) return;
+    if (this.#mounted) return;
     this.#mounted = true;
+    this.#shaders.shown();
     this.hud.setLoading('ready', '');
     this.#resolveReady();
   }
@@ -627,6 +675,7 @@ export class PresentationHost {
       ...(this.#ending === undefined ? {} : { ending: this.#ending.state() }),
       ...(this.#winEnding === undefined ? {} : { winEnding: this.#winEnding.state() }),
       pipeline: this.#pipeline?.stats(),
+      shaders: this.#shaders.stats(),
     };
   }
 

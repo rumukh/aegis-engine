@@ -121,12 +121,17 @@ synchronous. Don't start a second frame loop.
 | `pick(x, y)`            | Map normalized device coordinates to a logical point or `null`. Provide this for custom iso cameras. `audioOccluded(source)` can similarly supply a custom obstruction test.                                                                                                                         |
 | `reset()` / `dispose()` | Clear run-local state on restart without reloading assets. On teardown release game-owned targets, listeners, model instances and GPU objects, not the shared library or renderer.                                                                                                                   |
 
+Behind the loading cover the engine
+[builds the shaders](cinematic-presentation.md#shaders-are-ready-before-play) of everything in your
+scenes, hidden objects included. If you have a `render` hook, it draws a few real frames there (at
+most five), until one needs no new shader. The tick stands still meanwhile.
+
 Use `tick / tickRate` for replayable poses and paused single steps. `deltaSeconds` is **display**
-time, capped at 0.25 s and zero on pause, first frame, resume and reset. Changing the visual camera
-does not change FPS aim, collision or `inspect --view shot`. `aegis.project()` uses the active
-browser camera. `aegis.presentation().graphics` identifies the active base, scene, camera and draw
-owner. `aegis.ready` waits for the first successful game draw; setup, hook and shader errors are
-reported as `AEG-RENDER-0009`, not replaced by a stock scene.
+time, capped at 0.25 s and zero on pause, resume, reset and until the first picture is shown.
+Changing the visual camera does not change FPS aim, collision or `inspect --view shot`.
+`aegis.project()` uses the active browser camera. `aegis.presentation().graphics` identifies the
+active base, scene, camera and draw owner. `aegis.ready` waits for the first successful game draw;
+setup, hook and shader errors are reported as `AEG-RENDER-0009`, not replaced by a stock scene.
 
 `play` and `export` bundle the same local JS/TS entry and dependencies into `./graphics.js`.
 Use the bare `three` and `@aegis/render-three/graphics` imports so objects share engine identity.

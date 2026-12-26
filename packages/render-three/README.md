@@ -203,8 +203,9 @@ events, stale restart generations and repeat disposal have explicit coverage.
 
 The two browser transports share a compact objective/health/progress HUD, loading/error states,
 pause/restart/mute/quality controls and collapsible diagnostics. Existing debug handles and
-readouts remain available. `aegis.ready` resolves only when real assets and the first world have
-mounted; `aegis.presentation()` exposes status and resource/effect/audio counters. Outcome panels
+readouts remain available. `aegis.ready` resolves when the first picture with real assets is drawn,
+after [all shaders are built](../../docs/api/cinematic-presentation.md#shaders-are-ready-before-play);
+`aegis.presentation()` exposes status and resource/effect/audio/shader counters. Outcome panels
 report game events without changing simulation stepping.
 
 Dev-client reloads also restore held clip/frame poses and HUD progress before readiness. The

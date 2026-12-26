@@ -137,10 +137,13 @@ function makeHost() {
       renderer.setSize(width, height, false);
       adapter.resize(width, height);
     },
-    render: () => renderer.render(adapter.scene, adapter.camera),
+    render: vi.fn(() => {
+      renderer.render(adapter.scene, adapter.camera);
+      resolveReady();
+      return true;
+    }),
     hud: { setStatus: vi.fn(), setStats: vi.fn() },
     start: vi.fn((start: () => void) => start()),
-    mounted: vi.fn(() => resolveReady()),
     validateWorld: vi.fn<(world: World) => void>(),
     receive: vi.fn<(events: readonly EventLine[], generation: number) => void>(),
     present: vi.fn<(tick: number, paused: boolean) => void>(),
@@ -566,7 +569,7 @@ describe('bootStatic observes revisions, not displayed frames', () => {
     expect(run.debug.tick()).toBe(-1);
     expect(run.debug.snapshot()).toBeNull();
     expect(host.adapter.mount).not.toHaveBeenCalled();
-    expect(host.mounted).not.toHaveBeenCalled();
+    expect(host.render).not.toHaveBeenCalled();
     expect(pendingFrames.size).toBe(0);
   });
 });

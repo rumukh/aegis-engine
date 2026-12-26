@@ -194,6 +194,20 @@ export class PracticalLights {
     }
   }
 
+  /** While all shadow lights are dark, no shadow program would get built. Returns the way back. */
+  rehearse(): () => void {
+    const casters = this.#entries.filter(({ light }) => light.castShadow && light.visible);
+    const shadow = casters[0]?.light.shadow;
+    if (shadow === undefined || casters.some(({ light }) => light.shadow.autoUpdate))
+      return () => {};
+    shadow.autoUpdate = true;
+    return () => {
+      shadow.autoUpdate = false;
+      shadow.map?.dispose();
+      shadow.map = null;
+    };
+  }
+
   sync(camera: Camera, state: PresentationState): void {
     camera.updateWorldMatrix(true, false);
     for (const { spec, light } of this.#entries) {

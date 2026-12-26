@@ -33,6 +33,7 @@ import { PresentationState } from './state.js';
 import type { RenderPosition } from './runtime-lights.js';
 import { ManagedVisual, VisualFactory, applyPose, visualError } from './runtime-visuals.js';
 import type { AnimationOverride, StaticBatch } from './runtime-visuals.js';
+import { reveal } from './reveal.js';
 import { QUALITY } from './schema.js';
 import type {
   Decoration,
@@ -1090,6 +1091,38 @@ export class PresentationRuntime {
       extension.dispose();
     }
     this.#dropped++;
+  }
+
+  /**
+   * Show all this presentation can come to draw while `draw` runs, so that its shaders get built:
+   * what is hidden or out of view now, effects, and role visuals that no entity uses yet.
+   */
+  rehearse(draw: () => void): void {
+    const undo: (() => void)[] = [];
+    try {
+      const effect = this.manifest.effects?.find(
+        ({ kind }) => kind === 'burst' || kind === 'pulse',
+      );
+      if (effect !== undefined)
+        for (const parent of [this.#effectRoot, this.#cameraEffectsParent]) {
+          if (parent === undefined) continue;
+          const mesh = this.#factory.effectMesh(effect.color ?? '#ffffff', 0.9);
+          parent.add(mesh);
+          undo.push(() => mesh.removeFromParent());
+        }
+      const used = new Set([...this.#bindings.values()].map((binding) => binding.selection));
+      for (const [role, spec] of this.#roles) {
+        if (used.has(spec)) continue;
+        const visual = this.#factory.create(spec.visual, role, `entities[role=${role}].visual`);
+        undo.push(() => visual.dispose());
+        this.#entityRoot.add(visual.root);
+      }
+      undo.push(this.#practicals.rehearse(), reveal(this.#root));
+      if (this.#cameraEffectsParent !== undefined) undo.push(reveal(this.#cameraEffectsParent));
+      draw();
+    } finally {
+      for (const restore of undo.reverse()) restore();
+    }
   }
 
   setQuality(quality: QualityTier): void {

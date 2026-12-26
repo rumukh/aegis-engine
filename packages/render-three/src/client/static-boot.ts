@@ -69,6 +69,8 @@ export interface StaticBootConfig {
   seed?: number | string;
   /** Fixed ticks per second. Defaults to `60`. */
   tickRate?: number;
+  /** Build all shaders behind the loading cover. Default true; false shows what that saves. */
+  prepareShaders?: boolean;
   /** The canvas to draw into. Defaults to `#stage`. */
   canvas?: HTMLCanvasElement;
   /** Wall clock, in seconds. Injectable so a test can drive frames without a real clock. */
@@ -141,6 +143,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     ...(config.presentation === undefined ? {} : { presentation: config.presentation }),
     ...(config.loadGraphics === undefined ? {} : { loadGraphics: config.loadGraphics }),
     ...(config.tickRate === undefined ? {} : { tickRate: config.tickRate }),
+    ...(config.prepareShaders === undefined ? {} : { prepareShaders: config.prepareShaders }),
     onCommand: sendCommand,
     onGameplayBlocked: (blocked) => collector.setGameplayBlocked(blocked),
   });
@@ -173,6 +176,8 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
   let generation = 0;
   let observedGeneration = -1;
   let stopped = false;
+  /** The loading cover is still up because shaders are being built. The game must wait for it. */
+  let covered = false;
   let animationFrame = 0;
   let lastSnapshot: WorldSnapshot | null = null;
   let framesThisSecond = 0;
@@ -250,7 +255,6 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
       adapter.mount(mirror);
       mounted = true;
       resize();
-      host.mounted();
     }
     lastSnapshot = snapshot;
     lastTick = snapshot.tick;
@@ -275,7 +279,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
 
     // Wall-clock in, whole fixed ticks out. The simulation never sees a variable dt. The clamp is
     // the dev server's, derived from the accumulator's own budget so the two cannot disagree.
-    steps += session.advance(sampledRevision === clockRevision ? elapsed : 0);
+    steps += session.advance(!covered && sampledRevision === clockRevision ? elapsed : 0);
 
     try {
       // Restart can replace the world at the same tick; input collection alone changes neither.
@@ -285,7 +289,10 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
       host.receive(drainEventLines(session.world.events, cursor, withEvents), generation);
       adapter.sync(mirror);
       host.present(lastTick, session.paused);
-      host.render();
+      const waited = covered;
+      covered = !host.render();
+      if (covered) return;
+      if (waited) lastFrameAt = clock();
     } catch (error) {
       stopPresentation(error);
       return;

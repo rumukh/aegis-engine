@@ -32,7 +32,7 @@ export interface GraphicsContext {
 
 export interface GraphicsFrame extends Readonly<PresentationFrame> {
   readonly world: GraphicsWorld;
-  /** Display time, not simulation time. Zero on first draw, pause and restart. */
+  /** Display time, not simulation time. Zero until the first picture is shown, on pause and restart. */
   readonly deltaSeconds: number;
   readonly quality: QualityTier;
   readonly reducedMotion: boolean;

@@ -7,6 +7,25 @@ export const cinematicPlugin = {
   events: () => ({ ...FPS_EVENTS, sample: { fields: {} } }),
 };
 
+/** The power comes on at tick 10. @type {import('@aegis/harness').ModePlugin} */
+export const powerPlugin = {
+  ...fpsPlugin,
+  events: () => ({ ...FPS_EVENTS, 'fixture.powered': { fields: {} } }),
+  systems: () =>
+    fpsPlugin.systems().add({
+      name: 'fixture.power',
+      phase: 'postUpdate',
+      run({ world }) {
+        if (world.tick !== 10) return;
+        world
+          .query({ has: ['FpsController', Health] })
+          .one()
+          .get(Health).current = 50;
+        world.events.emit('fixture.powered', {});
+      },
+    }),
+};
+
 /** @type {import('@aegis/harness').ModePlugin} */
 export const lossPlugin = {
   ...fpsPlugin,

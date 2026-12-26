@@ -93,7 +93,8 @@ For scenes with frequently gated spotlights, `pipeline.stableSpotLights: true` k
 shader slots fixed. Three.js otherwise specializes lit materials again when the number of
 visible spots or shadow maps changes. An inactive gated light stays in the scene with zero
 intensity and stops updating its shadow map. Inspect `intensity`, not just `visible`, in
-this mode. This trades some shader work for fewer program variants. Omission preserves the
+this mode. This trades some shader work for fewer program variants, and it is what keeps
+[every switch free of new shaders](#shaders-are-ready-before-play). Omission preserves the
 normal visibility toggle.
 
 `environment.reflections: { texture: "station-probe", intensity: 0.3 }` refers to a declared
@@ -101,6 +102,28 @@ equirectangular texture. The browser creates and owns a PMREM, disposing it on h
 or preview reload. It borrows, never disposes, the source asset. An LDR PNG/JPEG is an LDR
 reflection source, not true HDR, realtime reflections or an environment capture. Both reflections
 and shadowed spots require an explicit pipeline.
+
+## Shaders are ready before play
+
+Building a shader can stop the picture for a tenth of a second and more. The play pages build all
+of them behind the loading cover ("Preparing graphics 12/34"), with or without a pipeline. The
+driver builds them side by side. Then everything is drawn once at a token size and never shown:
+hidden and distant objects, burst and pulse effects, role visuals that no entity uses yet, the win
+ending, dark shadow lights and passes that the chosen tier leaves out. The game starts together
+with its first picture, and `aegis.ready` resolves then.
+
+`aegis.presentation().shaders` reports the number of `programs`, `preparedMs`, and `late`: the
+materials whose program was built after the first picture. That list should stay empty. These can
+still add to it:
+
+- a changing number of visible lights or shadow lights, because three.js builds every lit material
+  again for each new count: gated spots without `stableSpotLights`, `Light` entities that appear or
+  disappear, a model that brings its own light;
+- an entity that appears later with a model or material that no object, role or named entity uses;
+- **Show collision geometry**.
+
+`prepareShaders: false` in the config of `boot` or `bootStatic` turns the preparation off, so that
+you can measure what it saves.
 
 ## PBR maps and file closure
 

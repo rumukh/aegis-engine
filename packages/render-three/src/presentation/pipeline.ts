@@ -247,6 +247,21 @@ export class CinematicPipeline {
     }
   }
 
+  /** Draw every declared pass, also those the tier leaves out, at a size that costs nothing. */
+  rehearse(view: View): void {
+    const width = this.#width;
+    const height = this.#height;
+    try {
+      if (this.#ao !== undefined) this.#ao.enabled = true;
+      if (this.#bloom !== undefined) this.#bloom.enabled = true;
+      this.resize(16, 16);
+      this.render(view);
+    } finally {
+      this.setQuality(this.#quality);
+      this.resize(width, height);
+    }
+  }
+
   stats(): object {
     return {
       width: this.#width,
