@@ -99,7 +99,13 @@ export async function loadGameProject(ctx: CommandContext): Promise<GameProject>
     scene,
     plugin: selected.plugin,
     bindings: BINDINGS[scene.mode],
+    automaticQuality: true,
   };
+  if (fields.automaticQuality !== undefined) {
+    if (typeof fields.automaticQuality !== 'boolean')
+      return invalid(file, 'automaticQuality', 'Expected true or false.');
+    game.automaticQuality = fields.automaticQuality;
+  }
   if (fields.input !== undefined) {
     const path = reference('input');
     game.script = readFileSync(path, 'utf8');

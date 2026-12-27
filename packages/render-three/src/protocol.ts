@@ -155,6 +155,8 @@ export interface BootConfig {
   tickRate?: number;
   /** Build all shaders behind the loading cover. Default true; false shows what that saves. */
   prepareShaders?: boolean;
+  /** Lower the quality when pictures come too slowly, until the player chooses one. Default false. */
+  automaticQuality?: boolean;
   /** Local asset URLs and manifest only; never the host's filesystem directory. */
   presentation?: ResolvedPresentation;
   /** Supplied by the page entry, never serialized in a frame. */

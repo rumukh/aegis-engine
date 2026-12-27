@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   setLoading: vi.fn(),
   hudReset: vi.fn(),
   audio: vi.fn(),
+  setSize: vi.fn(),
+  setPixelRatio: vi.fn(),
 }));
 vi.mock('../presentation/assets.js', () => ({ loadPresentationAssets: mocks.load }));
 vi.mock('../adapters/index.js', () => ({ createRenderAdapter: mocks.createAdapter }));
@@ -26,7 +28,20 @@ vi.mock('three', async (importOriginal) => ({
   ...(await importOriginal<typeof import('three')>()),
   WebGLRenderer: class {
     debug = {};
-    setPixelRatio(): void {}
+    setPixelRatio = mocks.setPixelRatio;
+    setSize = mocks.setSize;
+    render(): void {}
+    compile(): void {}
+    /** A graphics card that never finishes a picture. */
+    getContext = () => ({
+      SYNC_STATUS: 1,
+      UNSIGNALED: 2,
+      getExtension: () => null,
+
+      fenceSync: () => ({}),
+      flush: () => {},
+      getSyncParameter: () => 2,
+    });
     dispose = mocks.rendererDispose;
     forceContextLoss = mocks.contextLoss;
   },
@@ -349,6 +364,87 @@ describe('shared browser presentation lifecycle', () => {
     button(false);
     button(true);
     expect(unlock).toHaveBeenCalledTimes(2);
+  });
+
+  it('draws another quality with the next picture, keeps the voices, and leaves the last word to the player', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    vi.stubGlobal('localStorage', undefined);
+    class Select extends EventTarget {
+      value = '';
+    }
+    const menu = new Select();
+    vi.stubGlobal('HTMLSelectElement', Select);
+    vi.stubGlobal('document', { getElementById: (id: string) => (id === 'quality' ? menu : null) });
+    const setQuality = vi.fn();
+    const resize = vi.fn();
+    mocks.load.mockResolvedValue(library());
+    mocks.createAdapter.mockReturnValue({
+      scene: new Scene(),
+      camera: new PerspectiveCamera(),
+      resize,
+      dispose: vi.fn(),
+      presentation: {
+        setQuality,
+        setReducedMotion: vi.fn(),
+        rehearse: (draw: () => void) => draw(),
+        stats: () => ({}),
+      },
+    });
+    const voices = vi.fn();
+    mocks.audio.mockReturnValue({
+      state: () => ({ status: 'locked', muted: false, voices: 0, dropped: 0 }),
+      setPaused: vi.fn(),
+      setQuality: voices,
+      dispose: vi.fn(),
+    });
+    host = new PresentationHost({
+      canvas: canvas(),
+      mode: 'fps',
+      automaticQuality: true,
+      onCommand: () => undefined,
+      presentation: { manifest: { aegis: 'presentation/1' }, baseUrl: './assets/' },
+    });
+    host.start(() => host?.resize(1280, 720));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(menu.value).toBe('auto');
+    expect(host.render()).toBe(true);
+    setQuality.mockClear();
+    mocks.setPixelRatio.mockClear();
+
+    let time = 0;
+    while (setQuality.mock.calls.length === 0 && time < 10_000) {
+      host.beginFrame((time += 100));
+      host.render();
+    }
+    expect(setQuality).toHaveBeenLastCalledWith('low');
+    expect(mocks.setPixelRatio.mock.lastCall![0]).toBeLessThan(1);
+    expect(mocks.setSize).toHaveBeenLastCalledWith(1280, 720, false);
+    expect(host.stats()).toMatchObject({ quality: 'low', automaticQuality: true });
+    expect(voices).not.toHaveBeenCalled();
+
+    const choose = (quality: string): void => {
+      menu.value = quality;
+      menu.dispatchEvent(new Event('change'));
+    };
+    choose('standard');
+    expect(voices).toHaveBeenLastCalledWith('standard');
+    expect(setQuality).toHaveBeenLastCalledWith('standard');
+    expect(mocks.setPixelRatio).toHaveBeenLastCalledWith(1);
+    setQuality.mockClear();
+    for (let n = 0; n < 100; n++) {
+      host.beginFrame((time += 100));
+      host.render();
+    }
+    expect(setQuality).not.toHaveBeenCalled();
+
+    // A menu cannot stop the page, but the frame loop can.
+    resize.mockImplementation(() => {
+      throw new Error('broken effect');
+    });
+    choose('low');
+    expect(() => host!.render()).toThrow('broken effect');
+    vi.useRealTimers();
   });
 
   it('rejects pending readiness if disposed before a legacy first frame', async () => {

@@ -71,6 +71,8 @@ export interface StaticBootConfig {
   tickRate?: number;
   /** Build all shaders behind the loading cover. Default true; false shows what that saves. */
   prepareShaders?: boolean;
+  /** Lower the quality when pictures come too slowly, until the player chooses one. Default false. */
+  automaticQuality?: boolean;
   /** The canvas to draw into. Defaults to `#stage`. */
   canvas?: HTMLCanvasElement;
   /** Wall clock, in seconds. Injectable so a test can drive frames without a real clock. */
@@ -144,6 +146,7 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     ...(config.loadGraphics === undefined ? {} : { loadGraphics: config.loadGraphics }),
     ...(config.tickRate === undefined ? {} : { tickRate: config.tickRate }),
     ...(config.prepareShaders === undefined ? {} : { prepareShaders: config.prepareShaders }),
+    ...(config.automaticQuality === undefined ? {} : { automaticQuality: config.automaticQuality }),
     onCommand: sendCommand,
     onGameplayBlocked: (blocked) => collector.setGameplayBlocked(blocked),
   });
@@ -268,9 +271,10 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     observedGeneration = generation;
   };
 
-  const frame = (): void => {
+  const frame = (time: number): void => {
     if (stopped) return;
     animationFrame = globalThis.requestAnimationFrame(frame);
+    host.beginFrame(time);
     frames++;
 
     const now = clock();

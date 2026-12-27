@@ -5,6 +5,8 @@ import type { PresentationManifest } from './presentation/schema.js';
 
 export interface GameChromeOptions {
   exampleInput?: boolean;
+  /** Offer "Automatic" in the quality menu, and start with it. */
+  automaticQuality?: boolean;
   title: string;
   objective: string;
   mode: GameMode;
@@ -383,7 +385,23 @@ export function renderGameChrome(options: GameChromeOptions): string {
     manifest?.audio?.ambient !== undefined ||
     (manifest?.audio?.layers?.length ?? 0) > 0 ||
     (manifest?.audio?.cues?.some((cue) => cue.asset !== undefined) ?? false);
-  const quality = manifest?.quality ?? 'standard';
+  const quality = options.automaticQuality ? 'auto' : (manifest?.quality ?? 'standard');
+  const qualities = [
+    ...(options.automaticQuality ? [['auto', 'Automatic']] : []),
+    ['standard', 'Standard'],
+    ['low', 'Low'],
+    ...(manifest?.pipeline === undefined
+      ? []
+      : [
+          ['high', 'High (1440p budget)'],
+          ['photo', 'Photo (4K budget)'],
+        ]),
+  ]
+    .map(
+      ([value, label]) =>
+        `<option value="${value}"${value === quality ? ' selected' : ''}>${label}</option>`,
+    )
+    .join('');
   const compact = manifest?.ui?.layout === 'cinematic';
   const tactical = manifest?.ui?.layout === 'tactical';
   const inputNotice = '<p id="hud-input" role="status" aria-live="polite" hidden></p>';
@@ -421,7 +439,7 @@ ${compact ? '        <details class="compact-menu" id="session-menu"><summary>Se
           <button id="action-pause" type="button" aria-label="Pause game" aria-pressed="false">Pause</button>
           <button id="action-restart" type="button">Restart</button>
           <button id="action-mute" type="button" aria-pressed="false"${hasAudio ? '' : ' disabled aria-disabled="true"'}>${hasAudio ? 'Enable sound' : 'Sound unavailable'}</button>
-          <label class="quality-control" for="quality"><span>Quality</span><select id="quality" aria-label="Presentation quality"><option value="standard"${quality === 'standard' ? ' selected' : ''}>Standard</option><option value="low"${quality === 'low' ? ' selected' : ''}>Low</option>${manifest?.pipeline === undefined ? '' : `<option value="high"${quality === 'high' ? ' selected' : ''}>High (1440p budget)</option><option value="photo"${quality === 'photo' ? ' selected' : ''}>Photo (4K budget)</option>`}</select></label>
+          <label class="quality-control" for="quality"><span>Quality</span><select id="quality" aria-label="Presentation quality">${qualities}</select></label>
         </div>
         <p id="hud-audio" role="status" aria-live="polite">${hasAudio ? 'Sound needs a gesture' : 'Sound unavailable'}</p>
 ${tactical ? inputNotice : ''}

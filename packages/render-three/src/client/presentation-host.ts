@@ -13,7 +13,7 @@ import { CinematicPipeline, cinematicSize } from '../presentation/pipeline.js';
 import { renderAdapter } from '../render.js';
 import { validatePresentationWorld } from '../presentation/world.js';
 import type { EventContracts } from '@aegis/harness';
-import type { QualityTier, ResolvedPresentation } from '../presentation/schema.js';
+import type { ResolvedPresentation } from '../presentation/schema.js';
 import { createAudio } from './audio.js';
 import type { AudioController } from './audio.js';
 import { createHud } from './hud.js';
@@ -30,6 +30,7 @@ import { createWinEnding } from './win-ending.js';
 import type { WinEnding } from './win-ending.js';
 import { WorldDisplay } from './world-display.js';
 import { GraphicsAdapter } from './graphics-adapter.js';
+import { QualityControl } from './quality-control.js';
 import { ShaderPreparation } from './shader-preparation.js';
 import { reveal } from '../presentation/reveal.js';
 
@@ -42,6 +43,8 @@ export interface PresentationHostOptions {
   tickRate?: number;
   /** Build all shaders before the first picture. Default true. */
   prepareShaders?: boolean;
+  /** Lower the quality when pictures come too slowly. Default false. */
+  automaticQuality?: boolean;
   onCommand(command: SessionCommand): void;
   onGameplayBlocked?(blocked: boolean): void;
 }
@@ -76,7 +79,8 @@ export class PresentationHost {
   #hydrating = false;
   #width = 1;
   #height = 1;
-  #quality: QualityTier;
+  readonly #quality: QualityControl;
+  #qualityPending = false;
   #motionPreference: MediaQueryList | undefined;
   #generation = 0;
   #hydrated = false;
@@ -99,7 +103,12 @@ export class PresentationHost {
     void this.ready.catch(() => {
       /* The same failure is rendered and logged by fail(). */
     });
-    this.#quality = options.presentation?.manifest.quality ?? 'standard';
+    this.#quality = new QualityControl({
+      authored: options.presentation?.manifest.quality ?? 'standard',
+      pipeline: options.presentation?.manifest.pipeline !== undefined,
+      automatic: options.automaticQuality === true,
+      gameGraphics: options.loadGraphics !== undefined,
+    });
     this.hud = createHud(document, {
       ...(options.objective === undefined ? {} : { objective: options.objective }),
       ...(options.presentation?.manifest.hud === undefined
@@ -125,7 +134,7 @@ export class PresentationHost {
       this.#shaders = new ShaderPreparation(this.renderer, (built, total) =>
         this.hud.setLoading('loading', `Preparing graphics ${built}/${total}`),
       );
-      this.#applyQuality();
+      this.renderer.setPixelRatio(this.#pixelRatio);
     } catch (error) {
       this.hud.setLoading(
         'error',
@@ -211,7 +220,7 @@ export class PresentationHost {
           renderer: this.renderer,
           assets: this.#assets,
           signal: this.#abort.signal,
-          quality: this.#quality,
+          quality: this.#quality.tier,
           reducedMotion: this.#motionPreference?.matches ?? false,
         },
         config.manifest,
@@ -222,18 +231,22 @@ export class PresentationHost {
       }
       this.#graphics = graphics;
       this.#adapter = graphics;
-      graphics.presentation?.setQuality(this.#quality);
+      graphics.presentation?.setQuality(this.#quality.tier);
     } else {
       this.#adapter = createRenderAdapter(this.#options.mode, {
         deferHiddenLevel: true,
-        presentation: { manifest: config.manifest, assets: this.#assets, quality: this.#quality },
+        presentation: {
+          manifest: config.manifest,
+          assets: this.#assets,
+          quality: this.#quality.tier,
+        },
       });
     }
     for (const spec of config.manifest.ui?.displays ?? [])
       this.#displays.push(new WorldDisplay(spec));
     const win = config.manifest.ui?.winEnding;
     if (win !== undefined) {
-      const view = new EndingScene(this.#assets, win, this.#quality);
+      const view = new EndingScene(this.#assets, win, this.#quality.tier);
       try {
         this.#winEnding = createWinEnding({
           spec: win,
@@ -257,7 +270,7 @@ export class PresentationHost {
         this.#adapter,
         config.manifest,
         this.#assets,
-        this.#quality,
+        this.#quality.tier,
       );
     this.#applyMotionPreference();
     const assets = this.#assets;
@@ -269,7 +282,7 @@ export class PresentationHost {
     this.#audio = createAudio({
       ...(config.manifest.audio === undefined ? {} : { spec: config.manifest.audio }),
       readBuffer: (id) => assets.audio(id),
-      quality: this.#quality,
+      quality: this.#quality.soundTier,
       onState: (state) => {
         this.hud.setAudio(state);
         this.#winEnding?.setAudio(state);
@@ -331,22 +344,16 @@ export class PresentationHost {
       });
     const quality = document.getElementById('quality');
     if (typeof HTMLSelectElement !== 'undefined' && quality instanceof HTMLSelectElement) {
-      quality.value = this.#quality;
+      quality.value = this.#quality.automatic ? 'auto' : this.#quality.tier;
       this.#listen(quality, 'change', () => {
-        if (
-          quality.value !== 'low' &&
-          quality.value !== 'standard' &&
-          quality.value !== 'high' &&
-          quality.value !== 'photo'
-        )
-          return;
-        this.#quality = quality.value;
-        this.#applyQuality();
-        this.#adapter?.presentation?.setQuality(this.#quality);
-        this.#audio?.setQuality(this.#quality);
-        this.#pipeline?.setQuality(this.#quality);
-        this.#winEnding?.view.setQuality(this.#quality);
-        this.resize(this.#width, this.#height);
+        if (!this.#quality.choose(quality.value)) return;
+        this.#audio?.setQuality(this.#quality.soundTier);
+        this.#changeQuality();
+        try {
+          this.#applyQuality();
+        } catch {
+          // The next frame tries again, and there a failing resize hook stops the page.
+        }
       });
     }
     const debug = document.getElementById('collision-debug');
@@ -362,12 +369,17 @@ export class PresentationHost {
     this.#listen(globalThis, 'keydown', unlock);
   }
 
-  #applyQuality(): void {
-    this.renderer.setPixelRatio(
-      this.#options.presentation?.manifest.pipeline !== undefined
-        ? 1
-        : Math.min(globalThis.devicePixelRatio ?? 1, QUALITY[this.#quality].pixelRatio),
-    );
+  get #pixelRatio(): number {
+    // The cinematic pipeline counts the device's pixels itself.
+    if (this.#options.presentation?.manifest.pipeline !== undefined) return 1;
+    const { tier, scale } = this.#quality;
+    return Math.min(globalThis.devicePixelRatio ?? 1, QUALITY[tier].pixelRatio) * scale;
+  }
+
+  /** With the next frame. */
+  #changeQuality(): void {
+    this.#qualityPending = true;
+    this.#needsDraw = true;
   }
 
   #startAudio(): void {
@@ -396,17 +408,38 @@ export class PresentationHost {
   resize(width: number, height: number): void {
     // A hidden window can be without a size. It gets another call when it has one again.
     if (!(width > 0 && height > 0)) return;
-    this.#needsDraw = true;
     this.#width = width;
     this.#height = height;
-    if (this.#pipeline === undefined) this.renderer.setSize(width, height, false);
-    else {
-      const size = cinematicSize(width, height, globalThis.devicePixelRatio ?? 1, this.#quality);
-      this.renderer.setSize(size.width, size.height, false);
-      this.#pipeline.resize(size.width, size.height);
+    this.#quality.resize(width, height);
+    this.#applyQuality();
+  }
+
+  /** Tell everything that draws about the quality and the size of the window. */
+  #applyQuality(): void {
+    this.#needsDraw = true;
+    const width = this.#width;
+    const height = this.#height;
+    const { tier, scale } = this.#quality;
+    this.#adapter?.presentation?.setQuality(tier);
+    this.#winEnding?.view.setQuality(tier);
+    if (this.#pipeline === undefined) {
+      this.renderer.setPixelRatio(this.#pixelRatio);
+      this.renderer.setSize(width, height, false);
+    } else {
+      this.#pipeline.setQuality(tier);
+      const size = cinematicSize(width, height, globalThis.devicePixelRatio ?? 1, tier);
+      const pixels = [size.width, size.height].map((side) => Math.max(1, Math.round(side * scale)));
+      this.renderer.setSize(pixels[0]!, pixels[1]!, false);
+      this.#pipeline.resize(pixels[0]!, pixels[1]!);
     }
     this.#adapter?.resize(width, height);
     this.#winEnding?.view.resize(width, height);
+    this.#qualityPending = false;
+  }
+
+  /** Every display frame begins with this, also one that draws nothing. */
+  beginFrame(time: number): void {
+    this.#quality.frame(time);
   }
 
   /** A submitted cinematic world is tick-sampled; the separate ending has a wall clock. */
@@ -437,20 +470,33 @@ export class PresentationHost {
       else this.#pipeline.render(view);
     };
     const frame = (): void => {
+      if (this.#qualityPending) this.#applyQuality();
       if (this.#graphics !== undefined && view === this.adapter) this.#graphics.render(draw);
       else draw();
     };
-    if (this.#mounted || this.#options.prepareShaders === false) frame();
-    else {
-      const rehearse = { draw: () => this.#rehearse(), hidden: this.#graphics !== undefined };
+    if (this.#mounted || this.#options.prepareShaders === false) {
+      if (this.#quality.draw(this.renderer, frame)) this.#changeQuality();
+    } else {
+      const rehearse = {
+        draw: () => this.#rehearse(),
+        hidden: this.#graphics !== undefined,
+        ...(this.#quality.automatic ? { trial: (draw: () => void) => this.#try(draw) } : {}),
+      };
       if (!this.#shaders.draw(frame, this.#graphics?.drawsItself ? undefined : rehearse)) {
         this.#graphics?.hold();
         return false;
       }
     }
-    this.#needsDraw = false;
+    this.#needsDraw = this.#qualityPending;
     this.mounted();
     return true;
+  }
+
+  /** Time test pictures behind the loading cover. True while that needs another display frame. */
+  #try(draw: () => void): boolean {
+    if (this.#quality.trial(this.renderer, draw)) return true;
+    this.#changeQuality();
+    return false;
   }
 
   #lightEnding(): void {
@@ -585,7 +631,7 @@ export class PresentationHost {
     this.#adapter?.present?.(frame);
     const runtime = this.#adapter?.presentation;
     if (runtime !== undefined) for (const display of this.#displays) display.sync(runtime);
-    this.#graphics?.frame(frame, this.#quality, this.#motionPreference?.matches ?? false);
+    this.#graphics?.frame(frame, this.#quality.tier, this.#motionPreference?.matches ?? false);
     this.#audio?.setPaused(this.#audioPaused());
     this.#audio?.sync();
     this.#audio?.consume(events, this.#generation, tick);
@@ -667,7 +713,9 @@ export class PresentationHost {
             ? 'ready'
             : 'loading',
       ...(this.#error === undefined ? {} : { error: this.#error }),
-      quality: this.#quality,
+      quality: this.#quality.tier,
+      automaticQuality: this.#quality.automatic,
+      resolutionScale: this.#quality.scale,
       generation: this.#generation,
       assets: this.#assets?.stats(),
       ...(this.#graphics === undefined ? {} : { graphics: this.#graphics.stats() }),

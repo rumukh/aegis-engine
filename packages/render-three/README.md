@@ -204,7 +204,9 @@ events, stale restart generations and repeat disposal have explicit coverage.
 The two browser transports share a compact objective/health/progress HUD, loading/error states,
 pause/restart/mute/quality controls and collapsible diagnostics. Existing debug handles and
 readouts remain available. `aegis.ready` resolves when the first picture with real assets is drawn,
-after [all shaders are built](../../docs/api/cinematic-presentation.md#shaders-are-ready-before-play);
+after [all shaders are built](../../docs/api/cinematic-presentation.md#shaders-are-ready-before-play)
+and, with [automatic quality](../../docs/api/cinematic-presentation.md#automatic-quality), after a few
+test pictures;
 `aegis.presentation()` exposes status and resource/effect/audio/shader counters. Outcome panels
 report game events without changing simulation stepping.
 

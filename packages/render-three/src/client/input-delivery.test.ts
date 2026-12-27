@@ -72,6 +72,7 @@ function makeHost() {
     fail: vi.fn(),
     captureInput: vi.fn(),
     controller: vi.fn(),
+    beginFrame: vi.fn(),
     inputStatus: vi.fn(),
     dispose: vi.fn(),
     stats: () => ({}),

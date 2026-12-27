@@ -25,7 +25,7 @@ const outDir = values.out ?? join(root, 'dist-site');
 const externalGames = pocExternalGames(root);
 
 const result = exportStaticSite({
-  games: await pocStaticGames(),
+  games: (await pocStaticGames()).map((game) => ({ ...game, automaticQuality: true })),
   modules: await pocStaticModules(root),
   externalGames,
   outDir,

@@ -209,6 +209,7 @@ export function boot(config: BootConfig): void {
     ...(config.loadGraphics === undefined ? {} : { loadGraphics: config.loadGraphics }),
     ...(config.tickRate === undefined ? {} : { tickRate: config.tickRate }),
     ...(config.prepareShaders === undefined ? {} : { prepareShaders: config.prepareShaders }),
+    ...(config.automaticQuality === undefined ? {} : { automaticQuality: config.automaticQuality }),
     onCommand: sendCommand,
     onGameplayBlocked: (blocked) => {
       presentationInputReset = true;
@@ -726,9 +727,10 @@ export function boot(config: BootConfig): void {
     exchangeTask = task;
   };
 
-  const frame = (): void => {
+  const frame = (time: number): void => {
     if (stopped) return;
     animationFrame = globalThis.requestAnimationFrame(frame);
+    host.beginFrame(time);
     const frameStart = performance.now();
     if (lastFrameAt !== 0) {
       timings.gap = frameStart - lastFrameAt;

@@ -133,6 +133,7 @@ function makeHost() {
     renderer,
     captureInput: vi.fn(),
     controller: vi.fn(),
+    beginFrame: vi.fn(),
     resize: (width: number, height: number) => {
       renderer.setSize(width, height, false);
       adapter.resize(width, height);

@@ -51,6 +51,39 @@ opts into the browser's hardware backend for measurement. Always record the actu
 vendor/renderer; a requested hardware backend is not evidence that one was used. Do not run
 uncapped animation-frame flags to manufacture a favorable frame-rate measurement.
 
+## Automatic quality
+
+Pages made by `aegis play`, `aegis export`, `npm run play` and `npm run build:site` lower the quality
+when a computer draws too slowly, with or without a pipeline. Their quality menu starts with
+**Automatic**, which begins with the authored quality and never goes above it.
+
+- Behind the loading cover, test pictures show how long the graphics card takes, for half a second at
+  most. If even the quickest one is far too slow, the game begins with a lower quality.
+- During play it aims at 60 pictures per second. It draws fewer pixels first (86 % and then 74 % per
+  side) and then takes the next lower tier, down to 62 % of `low`. Sound keeps all its voices.
+- It steps down only for its own work. If a picture was finished early and the next one is late all the
+  same, something else is busy: another program, the game's server or a screen that saves energy. A
+  worse picture would not help, so it stays.
+- It comes back up within seconds when there is room. A step that was too much before gets another try
+  after 8 seconds, then 16, 32 and so on, at most 4 minutes.
+
+**The player has the last word.** A quality chosen in the menu is drawn however slow it is, and the
+page remembers it for the next visit until "Automatic" is chosen again. An address with
+`?quality=low`, `standard`, `high`, `photo` or `auto` wins over both, for example to compare two
+computers.
+
+Captures, benchmarks and tests keep the quality they ask for: `startDevServer`, `exportStaticSite`,
+`boot` and `bootStatic` leave it off unless a game or config sets `automaticQuality: true`. A game
+that wants a fixed quality for its players sets
+[`"automaticQuality": false`](game-distribution.md#the-game-manifest) in `aegis.json`.
+`aegis.presentation()` reports the `quality` being drawn, `resolutionScale` and whether
+`automaticQuality` is deciding.
+
+Measured in NULL MERIDIAN, against its fixed `high`: on a software renderer in a 1280 × 720 window a
+picture took 81 ms instead of 209. On a GeForce RTX 4070 Ti SUPER that was given extra work for every
+pixel, to imitate a weaker card, it took 18 ms instead of 24 in 1920 × 1080, and 2 % of the pictures
+came late instead of 26 %. Neither is a measurement of an integrated graphics card.
+
 ## Practical lights and reflections
 
 `environment.spots` accepts up to eight spots, with at most four shadow-casting lights in the
@@ -123,7 +156,10 @@ still add to it:
 - **Show collision geometry**.
 
 `prepareShaders: false` in the config of `boot` or `bootStatic` turns the preparation off, so that
-you can measure what it saves.
+you can measure what it saves. In NULL MERIDIAN on a GeForce RTX 4070 Ti SUPER, with other work on the
+computer, one freeze of 12.7 s before the first picture became 2.3 s with progress on the cover, and
+the 12 programs that were built during the route and at the ending are now among the 41 that are ready
+at the start.
 
 ## PBR maps and file closure
 

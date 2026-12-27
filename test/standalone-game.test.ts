@@ -95,6 +95,7 @@ describe('installed CLI, fresh game, real export', () => {
     expect(readFileSync(join(dirname(entry), 'example.input'), 'utf8')).toBe(
       readFileSync(join(f.game, 'first-light.input'), 'utf8'),
     );
+    expect(readFileSync(entry, 'utf8')).toMatch(/"automaticQuality":\s*true/);
   });
 
   it('bundles the selected game-local ESM package and its own dependencies, not a stock substitute', async () => {
@@ -113,7 +114,11 @@ describe('installed CLI, fresh game, real export', () => {
     const manifest = join(f.game, 'aegis.json');
     put(
       manifest,
-      JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), plugin: 'local-game' }),
+      JSON.stringify({
+        ...JSON.parse(readFileSync(manifest, 'utf8')),
+        plugin: 'local-game',
+        automaticQuality: false,
+      }),
     );
     await f.cli(['export', f.game], f.root, true);
     const entry = await linkExport(join(f.game, 'dist-site'));
@@ -122,6 +127,7 @@ describe('installed CLI, fresh game, real export', () => {
     const { default: plugin } = await import(/* @vite-ignore */ bundled);
     const result = await runScene(join(f.game, 'first-light.scene.json'), { plugin, ticks: 4 });
     expect(result.events.count('project.bundle.ready')).toBe(1);
+    expect(readFileSync(entry, 'utf8')).toMatch(/"automaticQuality":\s*false/);
   });
 
   it('shares the exact game graphics bundle between live and relocated static play without evaluating it in Node', async () => {
@@ -282,6 +288,10 @@ describe('installed CLI, fresh game, real export', () => {
         stderr: expect.stringContaining(`(${field}): "./missing-file"`),
       });
     }
+    put(manifest, JSON.stringify({ ...orig, automaticQuality: 'yes' }));
+    await expect(f.cli(['export', manifest])).rejects.toMatchObject({
+      stderr: expect.stringContaining('(automaticQuality): Expected true or false.'),
+    });
     put(manifest, JSON.stringify(orig));
     await expect(f.cli(['export', '.', '--out', '.'], f.game)).rejects.toMatchObject({
       stderr: expect.stringContaining('contains the game'),

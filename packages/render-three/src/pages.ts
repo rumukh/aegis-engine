@@ -121,6 +121,7 @@ export function renderPlayPage(game: GameDefinition, presentation?: ResolvedPres
     bindings: game.bindings,
     tickRate: game.tickRate ?? 60,
     api: `../../api/${game.id}`,
+    ...(game.automaticQuality === undefined ? {} : { automaticQuality: game.automaticQuality }),
     ...(presentation === undefined ? {} : { presentation }),
   };
   const body = renderGameChrome({
@@ -130,6 +131,7 @@ export function renderPlayPage(game: GameDefinition, presentation?: ResolvedPres
     bindings: game.bindings,
     backHref: '../../',
     exampleInput: game.script !== undefined,
+    automaticQuality: game.automaticQuality === true,
     ...(presentation === undefined ? {} : { manifest: presentation.manifest }),
   });
   return `<!doctype html>

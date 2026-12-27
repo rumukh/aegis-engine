@@ -233,6 +233,14 @@ describe('shared play-page body', () => {
     expect(body).toContain('disabled aria-disabled="true">Sound unavailable</button>');
     expect(body).not.toContain('id="hud-step-');
     expect(body).toContain('<option value="standard" selected>Standard</option>');
+    expect(body).not.toContain('Automatic');
+  });
+
+  it('starts the quality menu with "Automatic" where the page decides itself', () => {
+    const body = renderGameChrome({ ...GAME, manifest: MANIFEST, automaticQuality: true });
+    expect(body).toMatch(/<select id="quality"[^>]*><option value="auto" selected>Automatic</);
+    expect(body).toContain('<option value="low">Low</option>');
+    expect(body.match(/<option[^>]* selected/g)).toHaveLength(1);
   });
 
   it('uses semantic controls, polite status announcements and keyboard-scrollable details', () => {

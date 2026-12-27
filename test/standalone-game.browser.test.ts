@@ -106,8 +106,8 @@ function setupGame(graphics: boolean, editGraphics?: (source: string) => string)
   });
 
   return {
-    async open(transport: 'live' | 'static') {
-      return openPage(browser.port, transport === 'live' ? live.url : exported.url);
+    async open(transport: 'live' | 'static', query = '') {
+      return openPage(browser.port, (transport === 'live' ? live.url : exported.url) + query);
     },
     get exported() {
       return exported;
@@ -115,7 +115,30 @@ function setupGame(graphics: boolean, editGraphics?: (source: string) => string)
   };
 }
 
-async function closePage(page: Awaited<ReturnType<typeof openPage>>) {
+type Page = Awaited<ReturnType<typeof openPage>>;
+
+const ready = (page: Page) =>
+  until(page, 'globalThis.aegis?.presentation().status', (value) => value === 'ready');
+
+const chooseQuality = (page: Page, quality: string) =>
+  evaluate(
+    page,
+    `(() => {
+      const control = document.getElementById('quality');
+      control.value = '${quality}';
+      control.dispatchEvent(new Event('change'));
+    })()`,
+  );
+
+const drawnQuality = (page: Page) =>
+  evaluate(
+    page,
+    `(({ quality, automaticQuality }) => ({
+      menu: document.getElementById('quality').value, quality, automaticQuality,
+    }))(aegis.presentation())`,
+  );
+
+async function closePage(page: Page) {
   try {
     await navigateAndWait(page, () => page.send('Page.navigate', { url: 'about:blank' }));
   } finally {
@@ -131,7 +154,7 @@ describe('stock scaffold', () => {
     async (transport) => {
       const page = await game.open(transport);
       try {
-        await until(page, 'globalThis.aegis?.presentation().status', (value) => value === 'ready');
+        await ready(page);
         expect(await evaluate(page, 'document.title')).toContain('first-light');
         expect(await evaluate(page, 'document.body.textContent')).toContain(
           'first-light · platformer',
@@ -167,6 +190,33 @@ describe('stock scaffold', () => {
     },
     120_000,
   );
+
+  it.each(['live', 'static'] as const)(
+    'chooses the quality itself until the player does, who still finds it on the next visit (%s)',
+    async (transport) => {
+      for (const visit of ['first', 'next']) {
+        const page = await game.open(transport);
+        try {
+          await ready(page);
+          if (visit === 'first') {
+            expect(await drawnQuality(page)).toMatchObject({
+              menu: 'auto',
+              automaticQuality: true,
+            });
+            await chooseQuality(page, 'low');
+          }
+          expect(await drawnQuality(page), visit).toEqual({
+            menu: 'low',
+            quality: 'low',
+            automaticQuality: false,
+          });
+        } finally {
+          await closePage(page);
+        }
+      }
+    },
+    120_000,
+  );
 });
 
 describe('game-authored FPS graphics', () => {
@@ -175,12 +225,13 @@ describe('game-authored FPS graphics', () => {
   it.each(['live', 'static'] as const)(
     'draws and plays the eclipse causeway under a prefix on the %s host',
     async (transport) => {
-      const page = await game.open(transport);
+      // The automatic quality would soon give a software renderer "low".
+      const page = await game.open(transport, '?quality=standard');
       try {
         await page.send('Emulation.setEmulatedMedia', {
           features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
         });
-        await until(page, 'globalThis.aegis?.presentation().status', (value) => value === 'ready');
+        await ready(page);
         expect(await evaluate(page, 'aegis.adapter.scene.name')).toBe('eclipse-causeway');
         const reflector =
           "aegis.adapter.scene.children.find(object => object.type === 'Reflector')";
@@ -203,14 +254,7 @@ describe('game-authored FPS graphics', () => {
           ['low', false],
           ['standard', true],
         ] as const) {
-          await evaluate(
-            page,
-            `(() => {
-              const control = document.getElementById('quality');
-              control.value = '${quality}';
-              control.dispatchEvent(new Event('change'));
-            })()`,
-          );
+          await chooseQuality(page, quality);
           await until(page, `${reflector}.visible`, (value) => value === visible);
         }
 

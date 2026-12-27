@@ -55,6 +55,15 @@ function startPrograms(
   }
 }
 
+export interface Rehearsal {
+  /** Draw everything the scene can come to show. */
+  draw(): void;
+  /** Build the shaders of hidden objects too. */
+  hidden: boolean;
+  /** Try real pictures once all shaders are ready. True while that needs another display frame. */
+  trial?(draw: () => void): boolean;
+}
+
 /** Builds every shader behind the loading cover, so that none has to be built during play. */
 export class ShaderPreparation {
   readonly #renderer: WebGLRenderer;
@@ -78,13 +87,13 @@ export class ShaderPreparation {
    * Call once per display frame while the loading cover is up. True when it has drawn a frame that
    * can be shown.
    *
-   * `rehearse` draws everything the scene can come to show. A real frame follows in the same task,
-   * so no rehearsal is ever painted. A game with its own render hook has none: it may draw something
-   * once and keep it, so only real frames are drawn, until one builds nothing new.
+   * A real frame follows the rehearsal in the same task, so no rehearsal is ever painted. A game
+   * with its own render hook has none: it may draw something once and keep it, so only real frames
+   * are drawn, until one builds nothing new.
    */
-  draw(frame: () => void, rehearse?: { draw(): void; hidden: boolean }): boolean {
+  draw(frame: () => void, rehearse?: Rehearsal): boolean {
     if (this.#fence !== undefined) {
-      if (this.#drawing(this.#fence)) return false;
+      if (this.#drawing(this.#fence) || rehearse?.trial?.(frame) === true) return false;
       frame();
       return true;
     }
@@ -152,6 +161,7 @@ export class ShaderPreparation {
     )
       return true;
     gl.deleteSync(fence);
+    this.#fence = null;
     return false;
   }
 

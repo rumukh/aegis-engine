@@ -4,7 +4,7 @@ Use a fresh, playable evaluation build for each participant. **No first-time hum
 
 ## Before inviting a player
 
-The facilitator records the build's full Git revision, URL or artifact identifier, browser, input device, viewport, quality and whether sound is on. Verify that an ordinary play page opens from the beginning and the controls are available. Use a fresh run, without a replay, debug overlays, demo input or saved progress. For a checkout: `npm ci`, `npm run build`, `npm run play`; open **NULL MERIDIAN** from the local collection. Do not share route files, this project's walkthroughs, timings, benchmark results or developer footage.
+The facilitator records the build's full Git revision, URL or artifact identifier, browser, input device, viewport, quality and whether sound is on. With **Automatic** quality, also note the `quality` and `resolutionScale` that `aegis.presentation()` reports at the end. Verify that an ordinary play page opens from the beginning and the controls are available. Use a fresh run, without a replay, debug overlays, demo input or saved progress. For a checkout: `npm ci`, `npm run build`, `npm run play`; open **NULL MERIDIAN** from the local collection. Do not share route files, this project's walkthroughs, timings, benchmark results or developer footage.
 
 Recruit a person who has neither worked on this game nor seen its route. Participation is voluntary; tell them it is an atmospheric horror game and they may pause, mute or stop at any point. No names, contact details, account identifiers, audio, video or screen recording are needed.
 

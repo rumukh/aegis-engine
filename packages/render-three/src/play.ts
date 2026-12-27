@@ -27,7 +27,8 @@ export async function play(
   const port = flag(argv, 'port');
   const host = flag(argv, 'host');
   const server = await startDevServer({
-    games,
+    // Somebody is going to play here. A game can still ask for a fixed quality.
+    games: games.map((game) => ({ automaticQuality: true, ...game })),
     ...(port !== undefined ? { port: Number(port) } : {}),
     ...(host !== undefined ? { host } : {}),
   });

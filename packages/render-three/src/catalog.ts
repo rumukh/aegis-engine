@@ -73,6 +73,11 @@ export interface GameDefinition {
   /** Bundled browser ESM with a default GraphicsFactory. Never evaluated on the server. */
   graphicsCode?: string;
   /**
+   * Let the page lower the quality while this computer draws too slowly, and offer "Automatic" in
+   * its menu. Default false: captures, benchmarks and tests get the quality they ask for.
+   */
+  automaticQuality?: boolean;
+  /**
    * The game's own `.input` script (DSL text) — the same one its acceptance test runs. The
    * screenshot capture replays it through real browser events, so a capture can never drift from
    * the playthrough the tests prove.

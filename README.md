@@ -138,6 +138,8 @@ LB sprints, Y toggles the light. See the guide for the measured foreknowledge ro
 still-required human duration/presentation review.
 
 All four games expose pause/resume, restart, mute, quality controls and collapsible diagnostics.
+The quality [adapts to your computer](docs/api/cinematic-presentation.md#automatic-quality) until you
+choose one yourself.
 Keyboard controls also include **P** to pause, **R** to restart and **.** to step a paused game.
 On a standard-mapped controller, **Menu** pauses/resumes and **View** restarts.
 Open a game, press a controller button so the browser exposes it, then release all controls to
@@ -222,7 +224,7 @@ across all four demos. No browser is started.
 | **Gameplay modes**   | Platformer movement/collision/cameras, isometric navigation/combat/cameras, and first-person movement/raycasting/hitscan/cameras. Games extend modes through `ModePlugin`.                 |
 | **Harness**          | Scripted input, headless runs, world/history queries, semantic frames, ASCII views, reusable game tests, named assertions, live/history invariants and recording/replay.                   |
 | **Presentation**     | Optional three.js adapters, real local textures and glTF/GLB models, materials, atlas animation, model clips, lights, fog, parallax, instanced decoration and bounded event effects.       |
-| **Audio and UI**     | Gesture-unlocked audio, event cues and ambience, mute/pause/restart behavior, objective/health/progress HUD, quality tiers and diagnostic views.                                           |
+| **Audio and UI**     | Gesture-unlocked audio with a limiter, event cues and ambience, mute/pause/restart behavior, objective/health/progress HUD, automatic or chosen quality and diagnostic views.              |
 | **Asset iteration**  | Direct model/image preview, declared material and atlas-frame selection, orbit and clip scrubbing, watched reload, warm capture API and PNG provenance sidecars.                           |
 | **Delivery**         | Browser dev server and self-contained static export, including relative module/asset URLs for deployment under a path prefix.                                                              |
 

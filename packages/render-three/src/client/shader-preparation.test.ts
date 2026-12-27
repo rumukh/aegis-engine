@@ -134,6 +134,25 @@ describe('shader preparation behind the loading cover', () => {
     expect(frames).toBe(5);
   });
 
+  it('lets real pictures be tried once everything is ready, before it shows one', () => {
+    const { shaders, draw, drawn, gpu, finish } = rig();
+    let tries = 0;
+    const trial = vi.fn((picture: () => void) => {
+      if (tries++ === 2) return false;
+      picture();
+      return true;
+    });
+    const rehearse = { draw: draw(scene('everything', 'wall')), hidden: false, trial };
+    const show = () => shaders.draw(draw(scene('picture')), rehearse);
+    show();
+    finish();
+    expect([show(), show()]).toEqual([false, false]);
+    expect(trial).not.toHaveBeenCalled();
+    gpu.done = true;
+    expect([show(), show(), show()]).toEqual([false, false, true]);
+    expect(drawn.filter((name) => name === 'picture')).toHaveLength(1 + 2 + 1);
+  });
+
   it('goes on after half a minute if the driver never reports that it has finished', () => {
     vi.useFakeTimers({ toFake: ['performance'] });
     const { shaders, draw, drawn } = rig();

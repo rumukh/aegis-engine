@@ -485,6 +485,8 @@ export interface StaticGame {
   tickRate?: number;
   /** Optional render-only local assets and presentation. */
   presentation?: PresentationSource;
+  /** Lower the quality while the player's computer draws too slowly. Default false. */
+  automaticQuality?: boolean;
   /** Release-owner reviews, keyed by the path and digest of individual runtime media files. */
   rights?: AssetRights;
 }
@@ -655,6 +657,7 @@ export function renderStaticBootModule(
     bindings: game.bindings,
     ...(game.seed !== undefined ? { seed: game.seed } : {}),
     ...(game.tickRate !== undefined ? { tickRate: game.tickRate } : {}),
+    ...(game.automaticQuality === undefined ? {} : { automaticQuality: game.automaticQuality }),
     ...(presentation === undefined ? {} : { presentation }),
   };
   const pluginModule = scriptJson(game.pluginModule).slice(1, -1).replace(/'/g, '\\u0027');
@@ -769,6 +772,7 @@ export function renderStaticPlayPage(
     bindings: game.bindings,
     backHref: PLAY_DEPTH,
     exampleInput: game.script !== undefined,
+    automaticQuality: game.automaticQuality === true,
     ...(game.presentation === undefined ? {} : { manifest: game.presentation.manifest }),
   });
   return `<!doctype html>
