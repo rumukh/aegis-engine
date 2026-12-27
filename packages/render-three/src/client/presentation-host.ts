@@ -394,6 +394,8 @@ export class PresentationHost {
   }
 
   resize(width: number, height: number): void {
+    // A hidden window can be without a size. It gets another call when it has one again.
+    if (!(width > 0 && height > 0)) return;
     this.#needsDraw = true;
     this.#width = width;
     this.#height = height;

@@ -205,6 +205,13 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     const height = canvas.clientHeight || globalThis.innerHeight;
     host.resize(width, height);
   };
+  const onResize = (): void => {
+    try {
+      resize();
+    } catch (error) {
+      stopPresentation(error);
+    }
+  };
 
   function sendCommand(command: SessionCommand): void {
     // Keep the current loading/failure explanation intact until a real world exists.
@@ -308,10 +315,10 @@ export function bootStatic(config: StaticBootConfig): StaticDebugHandle {
     hud.setStats(mode, mirror);
   };
 
-  globalThis.addEventListener('resize', resize);
+  globalThis.addEventListener('resize', onResize);
   globalThis.addEventListener('beforeunload', () => {
     stop(new Error('[aegis] Input synchronization cancelled by page disposal.'));
-    globalThis.removeEventListener('resize', resize);
+    globalThis.removeEventListener('resize', onResize);
     collector.dispose();
     host.dispose();
   });

@@ -362,6 +362,44 @@ describe('game-owned graphics', () => {
   );
 
   it.each(['live', 'static'])(
+    'stops a %s page when its resize hook fails later',
+    async (transport) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        let broken = false;
+        const loadGraphics: GraphicsLoader = async () => ({
+          default: () => ({
+            view: { scene: new Scene(), camera: new PerspectiveCamera() },
+            resize() {
+              if (broken) throw new Error('broken effect');
+            },
+          }),
+        });
+        if (transport === 'live') {
+          await launch(undefined, loadGraphics);
+          await display();
+          await answer(takeRequest('frame'), response(0, 0));
+        } else {
+          const game = { gameId: 'demo', mode: 'platformer', loadGraphics } as const;
+          bootStatic({ ...game, scene: PLATFORMER_SCENE, plugin: platformerPlugin });
+          await settle();
+        }
+        await display();
+        await debug().ready;
+        broken = true;
+        globalEvents.dispatchEvent(new Event('resize'));
+        expect(debug().presentation()).toMatchObject({
+          status: 'error',
+          error: expect.stringMatching(/AEG-RENDER-0009.*broken effect\s+graphics\.resize/),
+        });
+        expect(animationFrames.size).toBe(0);
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  it.each(['live', 'static'])(
     'rejects %s startup and queued sync on a graphics import failure',
     async (transport) => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
