@@ -828,6 +828,23 @@ describe('aegis scaffold', () => {
     expect(out).toContain('no problems found');
   });
 
+  it('prints next steps that work from where it was called, also with --out', async () => {
+    const dir = makeDir();
+    const plain = await cli(['scaffold', 'game', 'demo'], dir);
+    expect(plain.out).toContain('  aegis play demo\n');
+    for (const [out, play] of [
+      ['games', 'aegis play games/demo'],
+      ['my games/', 'aegis play "my games/demo"'],
+    ] as const) {
+      const r = await cli(['scaffold', 'game', 'demo', '--out', out], dir);
+      expect(r.out).toContain(`  ${play}\n`);
+      const files = r.out.match(/\S*(?:my )?games\/demo\/demo\.\w+(?:\.\w+)?/g)!;
+      expect(files.length).toBeGreaterThan(6);
+      for (const file of files)
+        expect(existsSync(join(dir, file.replace(/^"/, ''))), file).toBe(true);
+    }
+  });
+
   it('--json lists the written files', async () => {
     const dir = makeDir();
     const r = await cli(['scaffold', 'scene', 'lvl2', '--json'], dir);

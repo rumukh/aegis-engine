@@ -561,7 +561,8 @@ export const scaffoldCommand: Command = {
     const graphics = flagBool(args, 'graphics');
     if (graphics && kind !== 'game')
       throw new AegisCliError(CliCode.InvalidFlagValue, 'Use --graphics with scaffold game.');
-    const baseDir = resolvePath(io, flagString(args, 'out') ?? '.');
+    const out = flagString(args, 'out') ?? '.';
+    const baseDir = resolvePath(io, out);
 
     const written = writeAll(
       baseDir,
@@ -570,24 +571,28 @@ export const scaffoldCommand: Command = {
     );
 
     if (flagBool(args, 'json')) {
-      io.out(json({ kind, name, mode, out: flagString(args, 'out') ?? '.', files: written }));
+      io.out(json({ kind, name, mode, out, files: written }));
     } else {
+      const prefix = out === '.' ? '' : `${out.replace(/[\\/]+$/, '')}/`;
+      // The commands are there to be copied, so a directory with a space needs its quotes.
+      const at = (path: string): string =>
+        /\s/.test(prefix) ? `"${prefix}${path}"` : prefix + path;
       const next =
         kind === 'game'
           ? [
               '',
               'next:',
-              `  aegis validate ${name}/${name}.scene.json`,
-              `  aegis run ${name}/${name}.scene.json --ticks ${TICKS} --input ${name}/${name}.input --ascii`,
-              `  aegis test "${name}/*.gametest.mjs"`,
-              `  aegis play ${name}`,
-              `  aegis export ${name}`,
+              `  aegis validate ${at(`${name}/${name}.scene.json`)}`,
+              `  aegis run ${at(`${name}/${name}.scene.json`)} --ticks ${TICKS} --input ${at(`${name}/${name}.input`)} --ascii`,
+              `  aegis test "${prefix}${name}/*.gametest.mjs"`,
+              `  aegis play ${at(name)}`,
+              `  aegis export ${at(name)}`,
             ]
           : [];
       io.out(
         [
           `scaffolded ${kind} "${name}" (${mode}):`,
-          ...written.map((f) => `  ${f}`),
+          ...written.map((f) => `  ${prefix}${f}`),
           ...next,
           '',
         ].join('\n'),
